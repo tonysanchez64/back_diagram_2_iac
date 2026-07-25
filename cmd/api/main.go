@@ -1,0 +1,162 @@
+package main
+
+import (
+	"context"
+	"log/slog"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"github.com/gin-contrib/cors"
+	"github.com/gin-gonic/gin"
+	swaggerFiles "github.com/swaggo/files"
+	ginSwagger "github.com/swaggo/gin-swagger"
+	_ "github.com/tonysanchez64/diagram2iac/docs"
+	"github.com/tonysanchez64/diagram2iac/internal/config"
+	"github.com/tonysanchez64/diagram2iac/internal/database"
+	"github.com/tonysanchez64/diagram2iac/internal/handlers"
+	"github.com/tonysanchez64/diagram2iac/internal/logger"
+	"github.com/tonysanchez64/diagram2iac/internal/repository"
+	"github.com/tonysanchez64/diagram2iac/internal/services"
+	"github.com/tonysanchez64/diagram2iac/internal/engine/validator"
+	"gorm.io/gorm"
+)
+
+// @title Diagram2IaC API
+// @version 1.0
+// @description API Server for Diagram2IaC visual AWS cloud design & deployment tool.
+// @host localhost:8080
+// @BasePath /api/v1
+func main() {
+	// Load centralized configuration
+	cfg := config.Load()
+
+	// Initialize structured logger instance
+	log := logger.New(cfg.Env)
+
+	gin.SetMode(cfg.GinMode)
+
+	// Connect to Database passing config and logger
+	db := database.InitDB(cfg, log)
+
+	// Initialize Repositories
+	projectRepo, diagramRepo := initRepositories(db)
+	
+	// Initialize Validator
+	diagramValidator := setupValidator(log)
+	
+	// Initialize Services
+	projectService, diagramService := initServices(projectRepo, diagramRepo, diagramValidator)
+
+	// Initialize Handlers passing injected logger
+	projectHandler, diagramHandler := initHandlers(projectService, diagramService, log)
+
+
+	// Create Gin Router and define Routes
+	r := gin.Default()
+	r.Use(cors.New(cors.Config{
+		AllowOrigins:     cfg.CORSAllowedOrigins,
+		AllowMethods:     []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"},
+		AllowHeaders:     []string{"Origin", "Content-Type", "Accept", "Authorization", "X-Requested-With", "Cache-Control"},
+		ExposeHeaders:    []string{"Content-Length"},
+		AllowCredentials: true,
+		MaxAge:           12 * time.Hour,
+	}))
+	setupRoutes(r, projectHandler, diagramHandler)
+
+	// Configure HTTP Server
+	srv := &http.Server{
+		Addr:    ":" + cfg.Port,
+		Handler: r,
+	}
+
+	// Start Server in a separate Goroutine
+	go func() {
+		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+			log.Error("❌ Error starting the server", "error", err)
+			os.Exit(1)
+		}
+	}()
+
+	log.Info("🚀 Server running", "url", "http://localhost:"+cfg.Port)
+
+	// Wait for signal to gracefully shutdown
+	quit := make(chan os.Signal, 1)
+	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
+	<-quit
+
+	log.Info("⏳ Shutting down server gracefully...")
+
+	// Shutdown context with 5s timeout
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	if err := srv.Shutdown(shutdownCtx); err != nil {
+		log.Error("❌ Server forced to shutdown", "error", err)
+	}
+
+	if sqlDB, err := db.DB(); err == nil {
+		log.Info("💾 Closing database connections...")
+		sqlDB.Close()
+	}
+
+	log.Info("👋 Server exiting")
+}
+
+// initRepositories instantiates repositories for projects and diagrams.
+func initRepositories(db *gorm.DB) (*repository.GormProjectRepo, *repository.GormDiagramRepo) {
+	projectRepo := repository.NewGormProjectRepo(db)
+	diagramRepo := repository.NewGormDiagramRepo(db)
+	return projectRepo, diagramRepo
+}
+
+// initServices instantiates services using repositories.
+func initServices(projectRepo services.ProjectRepository, diagramRepo services.DiagramRepository, diagramValidator services.DiagramValidator) (*services.ProjectService, *services.DiagramService) {
+	projectService := services.NewProjectService(projectRepo)
+	diagramService := services.NewDiagramService(diagramRepo, projectService, diagramValidator)
+	return projectService, diagramService
+}
+
+// initHandlers instantiates handlers using services and injected logger.
+func initHandlers(projectService handlers.ProjectService, diagramService handlers.DiagramService, log *slog.Logger) (*handlers.ProjectHandler, *handlers.DiagramHandler) {
+	projectHandler := handlers.NewProjectHandler(projectService, log)
+	diagramHandler := handlers.NewDiagramHandler(diagramService, log)
+	return projectHandler, diagramHandler
+}
+
+// setupRoutes maps routes groups to their handlers.
+func setupRoutes(r *gin.Engine, projectHandler *handlers.ProjectHandler, diagramHandler *handlers.DiagramHandler) {
+	// Register Swagger UI handler at /swagger/*any
+	r.GET("/swagger/*any", ginSwagger.WrapHandler(swaggerFiles.Handler))
+
+	api := r.Group("/api/v1")
+	{
+		// Project Routes
+		projects := api.Group("/projects")
+		{
+			projects.POST("", projectHandler.CreateProject)                         // POST /api/v1/projects
+			projects.GET("", projectHandler.ListProjects)                           // GET /api/v1/projects
+			projects.GET("/:project_id", projectHandler.GetProjectByID)             // GET /api/v1/projects/:project_id
+			projects.PATCH("/:project_id", projectHandler.UpdateProjectMetadata)    // PATCH /api/v1/projects/:project_id
+			projects.DELETE("/:project_id", projectHandler.DeleteProject)           // DELETE /api/v1/projects/:project_id
+		}
+
+		// Diagram Routes associated with a Project
+		diagrams := api.Group("/projects/:project_id/diagrams")
+		{
+			diagrams.POST("", diagramHandler.CreateDiagram)                        // POST /api/v1/projects/:project_id/diagrams
+			diagrams.GET("", diagramHandler.ListDiagrams)                          // GET /api/v1/projects/:project_id/diagrams
+			diagrams.GET("/:diagram_id", diagramHandler.GetDiagramByID)            // GET /api/v1/projects/:project_id/diagrams/:diagram_id
+			diagrams.PATCH("/:diagram_id", diagramHandler.UpdateDiagramMetadata)   // PATCH /api/v1/projects/:project_id/diagrams/:diagram_id
+			diagrams.PUT("/:diagram_id/data", diagramHandler.SaveDiagramData)       // PUT /api/v1/projects/:project_id/diagrams/:diagram_id/data
+			diagrams.DELETE("/:diagram_id", diagramHandler.DeleteDiagram)          // DELETE /api/v1/projects/:project_id/diagrams/:diagram_id
+		}
+	}
+}
+
+func setupValidator(log *slog.Logger) services.DiagramValidator {
+
+	return validator.NewStaticValidator(log)
+}

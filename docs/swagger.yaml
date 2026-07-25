@@ -1,0 +1,524 @@
+basePath: /api/v1
+definitions:
+  dto.CreateDiagramRequest:
+    properties:
+      name:
+        maxLength: 50
+        minLength: 3
+        type: string
+    required:
+    - name
+    type: object
+  dto.CreateProjectRequest:
+    properties:
+      description:
+        maxLength: 400
+        minLength: 3
+        type: string
+      name:
+        maxLength: 50
+        minLength: 3
+        type: string
+    required:
+    - description
+    - name
+    type: object
+  dto.DiagramResponse:
+    properties:
+      edges:
+        items:
+          $ref: '#/definitions/dto.EdgeDTO'
+        type: array
+      id:
+        type: integer
+      name:
+        type: string
+      nodes:
+        items:
+          $ref: '#/definitions/dto.NodeDTO'
+        type: array
+      projectId:
+        type: integer
+      status:
+        type: string
+    type: object
+  dto.EdgeDTO:
+    properties:
+      source_id:
+        type: string
+      target_id:
+        type: string
+    required:
+    - source_id
+    - target_id
+    type: object
+  dto.NodeDTO:
+    properties:
+      id:
+        type: string
+      position:
+        $ref: '#/definitions/dto.PositionDTO'
+      properties:
+        additionalProperties: true
+        type: object
+      type:
+        type: string
+    required:
+    - id
+    - position
+    - type
+    type: object
+  dto.PaginatedResponse:
+    properties:
+      data: {}
+      limit:
+        type: integer
+      page:
+        type: integer
+      total:
+        type: integer
+    type: object
+  dto.PositionDTO:
+    properties:
+      x:
+        type: number
+      "y":
+        type: number
+    required:
+    - x
+    - "y"
+    type: object
+  dto.ProjectResponse:
+    properties:
+      description:
+        type: string
+      id:
+        type: integer
+      name:
+        type: string
+    type: object
+  dto.SaveDiagramDataRequest:
+    properties:
+      edges:
+        items:
+          $ref: '#/definitions/dto.EdgeDTO'
+        type: array
+      nodes:
+        items:
+          $ref: '#/definitions/dto.NodeDTO'
+        type: array
+    required:
+    - nodes
+    type: object
+  dto.UpdateDiagramMetadataRequest:
+    properties:
+      name:
+        maxLength: 50
+        minLength: 3
+        type: string
+    type: object
+  dto.UpdateProjectMetadataRequest:
+    properties:
+      description:
+        maxLength: 400
+        minLength: 3
+        type: string
+      name:
+        maxLength: 50
+        minLength: 3
+        type: string
+    type: object
+host: localhost:8080
+info:
+  contact: {}
+  description: API Server for Diagram2IaC visual AWS cloud design & deployment tool.
+  title: Diagram2IaC API
+  version: "1.0"
+paths:
+  /projects:
+    get:
+      description: Get all projects in the system with pagination support
+      parameters:
+      - default: 1
+        description: Page number
+        in: query
+        name: page
+        type: integer
+      - default: 10
+        description: Page limit (max 100)
+        in: query
+        name: limit
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/dto.PaginatedResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: List all projects
+      tags:
+      - projects
+    post:
+      consumes:
+      - application/json
+      description: Create a project logical container with name and description
+      parameters:
+      - description: Project creation payload
+        in: body
+        name: project
+        required: true
+        schema:
+          $ref: '#/definitions/dto.CreateProjectRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/dto.ProjectResponse'
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Create a new project
+      tags:
+      - projects
+  /projects/{project_id}:
+    delete:
+      description: Delete a project and all associated resource states
+      parameters:
+      - description: Project ID
+        in: path
+        name: project_id
+        required: true
+        type: integer
+      responses:
+        "204":
+          description: No Content
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Delete project by ID
+      tags:
+      - projects
+    get:
+      description: Retrieve a project using its numeric ID
+      parameters:
+      - description: Project ID
+        in: path
+        name: project_id
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/dto.ProjectResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Get project by ID
+      tags:
+      - projects
+    patch:
+      consumes:
+      - application/json
+      description: Update project name and description dynamically (PATCH)
+      parameters:
+      - description: Project ID
+        in: path
+        name: project_id
+        required: true
+        type: integer
+      - description: Project update payload
+        in: body
+        name: project
+        required: true
+        schema:
+          $ref: '#/definitions/dto.UpdateProjectMetadataRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/dto.ProjectResponse'
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Update project metadata by ID
+      tags:
+      - projects
+  /projects/{project_id}/diagrams:
+    get:
+      description: Get all diagrams in the system with pagination support
+      parameters:
+      - description: Project ID
+        in: path
+        name: project_id
+        required: true
+        type: integer
+      - default: 1
+        description: Page number
+        in: query
+        name: page
+        type: integer
+      - default: 10
+        description: Page limit (max 100)
+        in: query
+        name: limit
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/dto.PaginatedResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: List all diagrams
+      tags:
+      - diagrams
+    post:
+      consumes:
+      - application/json
+      description: Create a diagram for a project with nodes and edges
+      parameters:
+      - description: Project ID
+        in: path
+        name: project_id
+        required: true
+        type: integer
+      - description: Diagram creation payload
+        in: body
+        name: diagram
+        required: true
+        schema:
+          $ref: '#/definitions/dto.CreateDiagramRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/dto.DiagramResponse'
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Create a new diagram
+      tags:
+      - diagrams
+  /projects/{project_id}/diagrams/{diagram_id}:
+    delete:
+      description: Delete a diagram and its elements
+      parameters:
+      - description: Project ID
+        in: path
+        name: project_id
+        required: true
+        type: integer
+      - description: Diagram ID
+        in: path
+        name: diagram_id
+        required: true
+        type: integer
+      responses:
+        "204":
+          description: No Content
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Delete diagram by ID
+      tags:
+      - diagrams
+    get:
+      description: Retrieve a diagram using its numeric ID and its parent project
+        ID
+      parameters:
+      - description: Project ID
+        in: path
+        name: project_id
+        required: true
+        type: integer
+      - description: Diagram ID
+        in: path
+        name: diagram_id
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/dto.DiagramResponse'
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Get diagram by ID
+      tags:
+      - diagrams
+    patch:
+      consumes:
+      - application/json
+      description: Update basic metadata of a diagram (e.g. name)
+      parameters:
+      - description: Project ID
+        in: path
+        name: project_id
+        required: true
+        type: integer
+      - description: Diagram ID
+        in: path
+        name: diagram_id
+        required: true
+        type: integer
+      - description: Diagram update payload
+        in: body
+        name: diagram
+        required: true
+        schema:
+          $ref: '#/definitions/dto.UpdateDiagramMetadataRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/dto.DiagramResponse'
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Update diagram metadata by ID
+      tags:
+      - diagrams
+  /projects/{project_id}/diagrams/{diagram_id}/data:
+    put:
+      consumes:
+      - application/json
+      description: Save the data of a diagram
+      parameters:
+      - description: Project ID
+        in: path
+        name: project_id
+        required: true
+        type: integer
+      - description: Diagram ID
+        in: path
+        name: diagram_id
+        required: true
+        type: integer
+      - description: Diagram data
+        in: body
+        name: diagram_data
+        required: true
+        schema:
+          $ref: '#/definitions/dto.SaveDiagramDataRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/dto.DiagramResponse'
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Save diagram data
+      tags:
+      - diagrams
+swagger: "2.0"

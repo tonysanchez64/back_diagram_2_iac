@@ -18,7 +18,7 @@ type ValidationErrorDTO struct {
 func ToValidationErrorDTO(error *domain.ValidationError) *ValidationErrorDTO {
 	return &ValidationErrorDTO{
 		NodeID:  error.NodeID,
-		Type:    error.Type,
+		Type:    string(error.Type),
 		Message: error.Message,
 	}
 }

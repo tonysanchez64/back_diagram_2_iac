@@ -45,10 +45,10 @@ func main() {
 	projectRepo, diagramRepo := initRepositories(db)
 	
 	// Initialize Validator
-	diagramValidator := setupValidator(log)
+	validator := validator.NewValidationEngine()
 	
 	// Initialize Services
-	projectService, diagramService := initServices(projectRepo, diagramRepo, diagramValidator)
+	projectService, diagramService := initServices(projectRepo, diagramRepo, validator)
 
 	// Initialize Handlers passing injected logger
 	projectHandler, diagramHandler := initHandlers(projectService, diagramService, log)
@@ -156,7 +156,4 @@ func setupRoutes(r *gin.Engine, projectHandler *handlers.ProjectHandler, diagram
 	}
 }
 
-func setupValidator(log *slog.Logger) services.DiagramValidator {
-
-	return validator.NewStaticValidator(log)
-}
+//TODO Create a function to set up RuleProvider

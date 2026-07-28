@@ -16,11 +16,12 @@ import (
 	_ "github.com/tonysanchez64/diagram2iac/docs"
 	"github.com/tonysanchez64/diagram2iac/internal/config"
 	"github.com/tonysanchez64/diagram2iac/internal/database"
+	"github.com/tonysanchez64/diagram2iac/internal/engine/validator"
+	"github.com/tonysanchez64/diagram2iac/internal/engine/validator/provider/static"
 	"github.com/tonysanchez64/diagram2iac/internal/handlers"
 	"github.com/tonysanchez64/diagram2iac/internal/logger"
 	"github.com/tonysanchez64/diagram2iac/internal/repository"
 	"github.com/tonysanchez64/diagram2iac/internal/services"
-	"github.com/tonysanchez64/diagram2iac/internal/engine/validator"
 	"gorm.io/gorm"
 )
 
@@ -43,10 +44,13 @@ func main() {
 
 	// Initialize Repositories
 	projectRepo, diagramRepo := initRepositories(db)
-	
+
+	// Initialize Rule Provider
+	ruleProvider := setupRuleProvider()
+
 	// Initialize Validator
-	validator := validator.NewValidationEngine()
-	
+	validator := validator.NewValidationEngine(ruleProvider)
+
 	// Initialize Services
 	projectService, diagramService := initServices(projectRepo, diagramRepo, validator)
 
@@ -156,4 +160,7 @@ func setupRoutes(r *gin.Engine, projectHandler *handlers.ProjectHandler, diagram
 	}
 }
 
-//TODO Create a function to set up RuleProvider
+// setupRuleProvider sets up the rule provider for the validator.
+func setupRuleProvider() validator.RuleProvider {
+	return static.NewStaticProvider()
+}

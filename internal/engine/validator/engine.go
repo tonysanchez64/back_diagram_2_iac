@@ -7,7 +7,7 @@ import (
 
 
 type RuleProvider interface {
-	GetRule(resourceType string) (*domain.RuleDefinition, bool)
+	GetRule(resourceType string) (domain.RuleDefinition, bool)
 }
 
 type ValidationEngine struct {
@@ -46,7 +46,7 @@ func (v *ValidationEngine) Validate(data *domain.DiagramData) domain.ValidationR
     }
 }
 
-func validateRequiredProperties(node *domain.Node, rule *domain.RuleDefinition) []domain.ValidationError {
+func validateRequiredProperties(node *domain.Node, rule domain.RuleDefinition) []domain.ValidationError {
 	var errors []domain.ValidationError
 	return errors
 }

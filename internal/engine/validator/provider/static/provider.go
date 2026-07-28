@@ -1,14 +1,21 @@
 package static
 
-import "github.com/tonysanchez64/diagram2iac/internal/domain"
+import (
+	"github.com/tonysanchez64/diagram2iac/internal/domain"
+
+)
 
 type StaticProvider struct {
+	rules map[string]domain.RuleDefinition
 }
 
 func NewStaticProvider() *StaticProvider {
-	return &StaticProvider{}
+	return &StaticProvider{
+		rules: registry,
+	}
 }
 
-func (p *StaticProvider) GetRule(resourceType string) (*domain.RuleDefinition, bool) {
-	return nil, false
+func (p *StaticProvider) GetRule(resourceType string) (domain.RuleDefinition, bool) {
+	r, ok := p.rules[resourceType]
+	return r, ok
 }

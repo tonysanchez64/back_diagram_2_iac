@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/tonysanchez64/diagram2iac/internal/database/models"
 	"github.com/tonysanchez64/diagram2iac/internal/domain"
 	"github.com/tonysanchez64/diagram2iac/internal/repository"
 	"github.com/tonysanchez64/diagram2iac/internal/services"
@@ -21,7 +22,7 @@ func TestDiagramService_CreateDiagram(t *testing.T) {
 
 	// Create parent project
 	project := &domain.Project{Name: "Parent Project"}
-	err := db.Create(project).Error
+	err := projectRepo.CreateProject(ctx, project)
 	assert.NoError(t, err)
 
 	diagram := &domain.Diagram{
@@ -46,7 +47,7 @@ func TestDiagramService_CreateDiagram(t *testing.T) {
 	assert.Len(t, created.Data.Nodes, 1)
 
 	// Verify in DB
-	var dbDiagram domain.Diagram
+	var dbDiagram models.DiagramModel
 	err = db.First(&dbDiagram, created.ID).Error
 	assert.NoError(t, err)
 	assert.Equal(t, created.Name, dbDiagram.Name)
@@ -89,7 +90,7 @@ func TestDiagramService_GetDiagramByID(t *testing.T) {
 		Status:    domain.StatusPending,
 		ProjectID: 1,
 	}
-	err = db.Create(diagram).Error
+	err = repo.CreateDiagram(ctx, diagram)
 	assert.NoError(t, err)
 
 	// Retrieve correct association
@@ -117,7 +118,7 @@ func TestDiagramService_UpdateDiagramMetadata(t *testing.T) {
 		ProjectID: 1,
 		Status:    domain.StatusPending,
 	}
-	err := db.Create(diagram).Error
+	err := repo.CreateDiagram(ctx, diagram)
 	assert.NoError(t, err)
 
 	// Update fields - correct association
@@ -131,7 +132,7 @@ func TestDiagramService_UpdateDiagramMetadata(t *testing.T) {
 	assert.ErrorIs(t, err, domain.ErrAccessDenied)
 
 	// Verify in DB
-	var dbDiagram domain.Diagram
+	var dbDiagram models.DiagramModel
 	err = db.First(&dbDiagram, diagram.ID).Error
 	assert.NoError(t, err)
 	assert.Equal(t, "Updated Name", dbDiagram.Name)
@@ -155,7 +156,7 @@ func TestDiagramService_DeleteDiagram(t *testing.T) {
 		ProjectID: 1,
 		Status:    domain.StatusCreated,
 	}
-	err := db.Create(diagram).Error
+	err := repo.CreateDiagram(ctx, diagram)
 	assert.NoError(t, err)
 
 	// Delete - incorrect association (IDOR)
@@ -167,7 +168,7 @@ func TestDiagramService_DeleteDiagram(t *testing.T) {
 	assert.NoError(t, err)
 
 	// Check it is deleted (GORM soft delete)
-	var dbDiagram domain.Diagram
+	var dbDiagram models.DiagramModel
 	err = db.First(&dbDiagram, diagram.ID).Error
 	assert.Error(t, err)
 
@@ -195,13 +196,13 @@ func TestDiagramService_ListDiagrams(t *testing.T) {
 	d2 := &domain.Diagram{Name: "Diag 2", ProjectID: 1}
 	d3 := &domain.Diagram{Name: "Diag 3", ProjectID: 1}
 	d4 := &domain.Diagram{Name: "Diag 4", ProjectID: 2}
-	err = db.Create(d1).Error
+	err = repo.CreateDiagram(ctx, d1)
 	assert.NoError(t, err)
-	err = db.Create(d2).Error
+	err = repo.CreateDiagram(ctx, d2)
 	assert.NoError(t, err)
-	err = db.Create(d3).Error
+	err = repo.CreateDiagram(ctx, d3)
 	assert.NoError(t, err)
-	err = db.Create(d4).Error
+	err = repo.CreateDiagram(ctx, d4)
 	assert.NoError(t, err)
 
 	// List project 1 - page 1, limit 2 -> should return first two diagrams, total 3
@@ -237,7 +238,7 @@ func TestDiagramService_CreateDiagram_SpecialPayloads(t *testing.T) {
 
 	// Create parent project
 	project := &domain.Project{Name: "Parent Project"}
-	err := db.Create(project).Error
+	err := projectRepo.CreateProject(ctx, project)
 	assert.NoError(t, err)
 
 	// Case 1: Complex JSON nested payload
@@ -283,7 +284,7 @@ func TestDiagramService_CreateDiagram_SpecialPayloads(t *testing.T) {
 	assert.Len(t, created.Data.Edges, 1)
 
 	// Fetch from DB and check GORM JSON Deserialization
-	var dbDiagram domain.Diagram
+	var dbDiagram models.DiagramModel
 	err = db.First(&dbDiagram, created.ID).Error
 	assert.NoError(t, err)
 	assert.Len(t, dbDiagram.Data.Nodes, 2)
@@ -306,7 +307,7 @@ func TestDiagramService_CreateDiagram_SpecialPayloads(t *testing.T) {
 
 	// Verify that table exists and records are still retrievable (parameters were escaped correctly)
 	var count int64
-	err = db.Model(&domain.Diagram{}).Count(&count).Error
+	err = db.Model(&models.DiagramModel{}).Count(&count).Error
 	assert.NoError(t, err)
 	assert.Equal(t, int64(2), count) // Complex diagram + SQL inject diagram
 }
@@ -321,7 +322,7 @@ func TestDiagramService_SaveDiagramData(t *testing.T) {
 
 	// Create parent project
 	project := &domain.Project{Name: "Project 1"}
-	err := db.Create(project).Error
+	err := projectRepo.CreateProject(ctx, project)
 	assert.NoError(t, err)
 
 	// Create diagram
@@ -330,7 +331,7 @@ func TestDiagramService_SaveDiagramData(t *testing.T) {
 		ProjectID: project.ID,
 		Status:    domain.StatusCreated,
 	}
-	err = db.Create(diagram).Error
+	err = repo.CreateDiagram(ctx, diagram)
 	assert.NoError(t, err)
 
 	newData := &domain.DiagramData{

@@ -4,7 +4,7 @@ import (
 	"log/slog"
 
 	"github.com/tonysanchez64/diagram2iac/internal/config"
-	"github.com/tonysanchez64/diagram2iac/internal/domain"
+	"github.com/tonysanchez64/diagram2iac/internal/database/models"
 	"gorm.io/driver/postgres"
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
@@ -34,7 +34,7 @@ func InitDB(cfg *config.Config, log *slog.Logger) *gorm.DB {
 		return nil
 	}
 
-	err = db.AutoMigrate(&domain.Project{}, &domain.Diagram{})
+	err = db.AutoMigrate(&models.ProjectModel{}, &models.DiagramModel{})
 	if err != nil {
 		log.Error("Error running migrations", slog.String("error", err.Error()))
 		return nil

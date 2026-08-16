@@ -2,6 +2,7 @@ package handlers_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"io"
 	"log/slog"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
+	"github.com/tonysanchez64/diagram2iac/internal/database/models"
 	"github.com/tonysanchez64/diagram2iac/internal/domain"
 	"github.com/tonysanchez64/diagram2iac/internal/dto"
 	"github.com/tonysanchez64/diagram2iac/internal/handlers"
@@ -20,12 +22,12 @@ import (
 	"gorm.io/gorm"
 )
 
-func setupProjectTestRouter(t *testing.T) (*gin.Engine, *gorm.DB) {
+func setupProjectTestRouter(t *testing.T) (*gin.Engine, *gorm.DB, *repository.GormProjectRepo) {
 	gin.SetMode(gin.TestMode)
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	assert.NoError(t, err)
 
-	err = db.AutoMigrate(&domain.Project{}, &domain.Diagram{})
+	err = db.AutoMigrate(&models.ProjectModel{}, &models.DiagramModel{})
 	assert.NoError(t, err)
 
 	projectRepo := repository.NewGormProjectRepo(db)
@@ -47,11 +49,11 @@ func setupProjectTestRouter(t *testing.T) (*gin.Engine, *gorm.DB) {
 		}
 	}
 
-	return r, db
+	return r, db, projectRepo
 }
 
 func TestCreateProject_Success(t *testing.T) {
-	router, db := setupProjectTestRouter(t)
+	router, db, _ := setupProjectTestRouter(t)
 
 	reqPayload := dto.CreateProjectRequest{
 		Name:        "New IaC Project",
@@ -75,14 +77,14 @@ func TestCreateProject_Success(t *testing.T) {
 	assert.NotZero(t, projectResp.ID)
 
 	// Verify persistence in DB
-	var dbProject domain.Project
+	var dbProject models.ProjectModel
 	err = db.First(&dbProject, projectResp.ID).Error
 	assert.NoError(t, err)
 	assert.Equal(t, "New IaC Project", dbProject.Name)
 }
 
 func TestCreateProject_BadRequest_EmptyName(t *testing.T) {
-	router, _ := setupProjectTestRouter(t)
+	router, _, _ := setupProjectTestRouter(t)
 
 	reqPayload := dto.CreateProjectRequest{
 		Name:        "", // Empty name fails validation
@@ -100,10 +102,11 @@ func TestCreateProject_BadRequest_EmptyName(t *testing.T) {
 }
 
 func TestGetProjectByID_Success(t *testing.T) {
-	router, db := setupProjectTestRouter(t)
+	router, _, projectRepo := setupProjectTestRouter(t)
+	ctx := context.Background()
 
 	project := domain.NewProject("Existing Project", "Description")
-	err := db.Create(project).Error
+	err := projectRepo.CreateProject(ctx, project)
 	assert.NoError(t, err)
 
 	req, _ := http.NewRequest("GET", "/api/v1/projects/1", nil)
@@ -121,7 +124,7 @@ func TestGetProjectByID_Success(t *testing.T) {
 }
 
 func TestGetProjectByID_NotFound(t *testing.T) {
-	router, _ := setupProjectTestRouter(t)
+	router, _, _ := setupProjectTestRouter(t)
 
 	req, _ := http.NewRequest("GET", "/api/v1/projects/9999", nil)
 	resp := httptest.NewRecorder()
@@ -132,10 +135,11 @@ func TestGetProjectByID_NotFound(t *testing.T) {
 }
 
 func TestListProjects_Success(t *testing.T) {
-	router, db := setupProjectTestRouter(t)
+	router, _, projectRepo := setupProjectTestRouter(t)
+	ctx := context.Background()
 
-	db.Create(domain.NewProject("Project A", "Desc A"))
-	db.Create(domain.NewProject("Project B", "Desc B"))
+	projectRepo.CreateProject(ctx, domain.NewProject("Project A", "Desc A"))
+	projectRepo.CreateProject(ctx, domain.NewProject("Project B", "Desc B"))
 
 	req, _ := http.NewRequest("GET", "/api/v1/projects?page=1&limit=10", nil)
 	resp := httptest.NewRecorder()
@@ -152,10 +156,11 @@ func TestListProjects_Success(t *testing.T) {
 }
 
 func TestUpdateProjectMetadata_Success(t *testing.T) {
-	router, db := setupProjectTestRouter(t)
+	router, _, projectRepo := setupProjectTestRouter(t)
+	ctx := context.Background()
 
 	project := domain.NewProject("Original Name", "Original Desc")
-	db.Create(project)
+	projectRepo.CreateProject(ctx, project)
 
 	newName := "Updated Name"
 	reqPayload := dto.UpdateProjectMetadataRequest{
@@ -178,10 +183,11 @@ func TestUpdateProjectMetadata_Success(t *testing.T) {
 }
 
 func TestDeleteProject_Success(t *testing.T) {
-	router, db := setupProjectTestRouter(t)
+	router, db, projectRepo := setupProjectTestRouter(t)
+	ctx := context.Background()
 
 	project := domain.NewProject("To Be Deleted", "Desc")
-	db.Create(project)
+	projectRepo.CreateProject(ctx, project)
 
 	req, _ := http.NewRequest("DELETE", "/api/v1/projects/1", nil)
 	resp := httptest.NewRecorder()
@@ -192,6 +198,6 @@ func TestDeleteProject_Success(t *testing.T) {
 
 	// Verify project was soft deleted in DB
 	var count int64
-	db.Model(&domain.Project{}).Where("id = ?", project.ID).Count(&count)
+	db.Model(&models.ProjectModel{}).Where("id = ?", project.ID).Count(&count)
 	assert.Equal(t, int64(0), count)
 }

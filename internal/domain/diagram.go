@@ -1,54 +1,56 @@
 package domain
 
 import (
-	"gorm.io/gorm"
+	"time"
 )
 
 type Status string
 
 const (
-	StatusError 	Status = "error"
-	StatusPending 	Status = "pending"
-	StatusValidated Status = "validated"
+	StatusError            Status = "error"
+	StatusPending          Status = "pending"
+	StatusValidated        Status = "validated"
 	StatusValidationFailed Status = "validation_failed"
-	StatusCreated 	Status = "created"
+	StatusCreated          Status = "created"
 )
 
 type Diagram struct {
-	gorm.Model
-	Name 	  string `gorm:"type:varchar(255);not null"`
-	Status	  Status `gorm:"type:varchar(255);not null"`
+	ID        uint
+	CreatedAt time.Time
+	UpdatedAt time.Time
+	DeletedAt *time.Time
+	Name      string
+	Status    Status
 	ProjectID uint
-	Data DiagramData `gorm:"type:jsonb;serializer:json"`
+	Data      DiagramData
 }
 
 type DiagramData struct {
-    Nodes []Node `json:"nodes"`
-    Edges []Edge `json:"edges"`
+	Nodes []Node
+	Edges []Edge
 }
 
 type Node struct {
-    ID         string                      `json:"id"`
-    Type       ResourceType                `json:"type"`
-    Position   Position                    `json:"position"`
-	Properties map[PropertyKey]interface{} `json:"properties"`
+	ID         string
+	Type       ResourceType
+	Position   Position
+	Properties map[PropertyKey]interface{}
 }
 
 type Edge struct {
-	SourceID  string `json:"source_id"`
-    TargetID  string `json:"target_id"`
+	SourceID string
+	TargetID string
 }
 
 type Position struct {
-    X float64 `json:"x"`
-    Y float64 `json:"y"`
+	X float64
+	Y float64
 }
 
-
 func NewDiagram(name string, status Status, data DiagramData) *Diagram {
-	return &Diagram{ 
-		Name: 	name,
+	return &Diagram{
+		Name:   name,
 		Status: status,
-		Data: data,
+		Data:   data,
 	}
 }

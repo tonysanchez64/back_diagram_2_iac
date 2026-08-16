@@ -2,6 +2,7 @@ package handlers_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"io"
 	"log/slog"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
+	"github.com/tonysanchez64/diagram2iac/internal/database/models"
 	"github.com/tonysanchez64/diagram2iac/internal/domain"
 	"github.com/tonysanchez64/diagram2iac/internal/dto"
 	"github.com/tonysanchez64/diagram2iac/internal/engine/validator"
@@ -27,7 +29,7 @@ func setupTestRouter(t *testing.T) (*gin.Engine, *gorm.DB, *domain.Project, *dom
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	assert.NoError(t, err)
 
-	err = db.AutoMigrate(&domain.Project{}, &domain.Diagram{})
+	err = db.AutoMigrate(&models.ProjectModel{}, &models.DiagramModel{})
 	assert.NoError(t, err)
 
 	projectRepo := repository.NewGormProjectRepo(db)
@@ -42,14 +44,16 @@ func setupTestRouter(t *testing.T) (*gin.Engine, *gorm.DB, *domain.Project, *dom
 	discardLogger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	diagramHandler := handlers.NewDiagramHandler(diagramService, discardLogger)
 
+	ctx := context.Background()
+
 	// Create test Project and Diagram
 	project := domain.NewProject("Test Project", "Description")
-	err = db.Create(project).Error
+	err = projectRepo.CreateProject(ctx, project)
 	assert.NoError(t, err)
 
 	diagram := domain.NewDiagram("Test Diagram", domain.StatusCreated, domain.DiagramData{})
 	diagram.ProjectID = project.ID
-	err = db.Create(diagram).Error
+	err = diagramRepo.CreateDiagram(ctx, diagram)
 	assert.NoError(t, err)
 
 	r := gin.New()
@@ -109,7 +113,7 @@ func TestValidateDiagramData_Success_ValidDiagram(t *testing.T) {
 	assert.Empty(t, res.Errors)
 
 	// Check that Diagram status in DB was updated to validated
-	var updatedDiagram domain.Diagram
+	var updatedDiagram models.DiagramModel
 	err = db.First(&updatedDiagram, diagram.ID).Error
 	assert.NoError(t, err)
 	assert.Equal(t, domain.StatusValidated, updatedDiagram.Status)
@@ -151,7 +155,7 @@ func TestValidateDiagramData_Success_InvalidDiagram(t *testing.T) {
 	assert.NotEmpty(t, res.Errors)
 
 	// Check that Diagram status in DB was updated to validation_failed
-	var updatedDiagram domain.Diagram
+	var updatedDiagram models.DiagramModel
 	err = db.First(&updatedDiagram, diagram.ID).Error
 	assert.NoError(t, err)
 	assert.Equal(t, domain.StatusValidationFailed, updatedDiagram.Status)

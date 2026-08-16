@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
-
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/tonysanchez64/diagram2iac/internal/database/models"
@@ -51,7 +50,7 @@ func setupTestRouter(t *testing.T) (*gin.Engine, *gorm.DB, *domain.Project, *dom
 	err = projectRepo.CreateProject(ctx, project)
 	assert.NoError(t, err)
 
-	diagram := domain.NewDiagram("Test Diagram", domain.StatusCreated, domain.DiagramData{})
+	diagram := domain.NewDiagram("Test Diagram", domain.StatusDraft, domain.DiagramData{})
 	diagram.ProjectID = project.ID
 	err = diagramRepo.CreateDiagram(ctx, diagram)
 	assert.NoError(t, err)
@@ -154,11 +153,11 @@ func TestValidateDiagramData_Success_InvalidDiagram(t *testing.T) {
 	assert.False(t, res.Valid)
 	assert.NotEmpty(t, res.Errors)
 
-	// Check that Diagram status in DB was updated to validation_failed
+	// Check that Diagram status in DB was updated to FAILED
 	var updatedDiagram models.DiagramModel
 	err = db.First(&updatedDiagram, diagram.ID).Error
 	assert.NoError(t, err)
-	assert.Equal(t, domain.StatusValidationFailed, updatedDiagram.Status)
+	assert.Equal(t, domain.StatusFailed, updatedDiagram.Status)
 }
 
 func TestValidateDiagramData_BadRequest_InvalidJSON(t *testing.T) {

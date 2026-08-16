@@ -9,6 +9,7 @@ import (
 	"github.com/tonysanchez64/diagram2iac/internal/database/models"
 	"github.com/tonysanchez64/diagram2iac/internal/domain"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 type GormDiagramRepo struct {
@@ -39,6 +40,17 @@ func (r *GormDiagramRepo) GetDiagramByID(ctx context.Context, id string) (*domai
 			return nil, fmt.Errorf("GormDiagramRepo.GetDiagramByID - %w: %s", domain.ErrNotFound, id)
 		}
 		return nil, fmt.Errorf("GormDiagramRepo.GetDiagramByID - error getting diagram: %w", err)
+	}
+	return toDomainDiagram(&entity), nil
+}
+
+func (r *GormDiagramRepo) GetDiagramByIDForUpdate(ctx context.Context, id string) (*domain.Diagram, error) {
+	var entity models.DiagramModel
+	if err := r.db.WithContext(ctx).Clauses(clause.Locking{Strength: "UPDATE"}).First(&entity, id).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, fmt.Errorf("GormDiagramRepo.GetDiagramByIDForUpdate - %w: %s", domain.ErrNotFound, id)
+		}
+		return nil, fmt.Errorf("GormDiagramRepo.GetDiagramByIDForUpdate - error getting diagram for update: %w", err)
 	}
 	return toDomainDiagram(&entity), nil
 }

@@ -4,16 +4,6 @@ import (
 	"time"
 )
 
-type Status string
-
-const (
-	StatusError            Status = "error"
-	StatusPending          Status = "pending"
-	StatusValidated        Status = "validated"
-	StatusValidationFailed Status = "validation_failed"
-	StatusCreated          Status = "created"
-)
-
 type Diagram struct {
 	ID        uint
 	CreatedAt time.Time

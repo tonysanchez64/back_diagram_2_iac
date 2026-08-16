@@ -13,6 +13,7 @@ type DiagramValidator interface {
 type DiagramRepository interface {
 	CreateDiagram(ctx context.Context, diagram *domain.Diagram) error
 	GetDiagramByID(ctx context.Context, id string) (*domain.Diagram, error)
+	GetDiagramByIDForUpdate(ctx context.Context, id string) (*domain.Diagram, error)
 	UpdateDiagram(ctx context.Context, diagram *domain.Diagram) error
 	DeleteDiagram(ctx context.Context, id string) error
 	ListDiagramsByProjectID(ctx context.Context, projectID uint, page, limit int) ([]*domain.Diagram, int64, error)
@@ -56,12 +57,15 @@ func (s *DiagramService) GetDiagramByID(ctx context.Context, id string, projectI
 }
 
 func (s *DiagramService) UpdateDiagramMetadata(ctx context.Context, id uint, projectID uint, name *string) (*domain.Diagram, error) {
-	existing, err := s.diagramRepo.GetDiagramByID(ctx, fmt.Sprintf("%d", id))
+	existing, err := s.diagramRepo.GetDiagramByIDForUpdate(ctx, fmt.Sprintf("%d", id))
 	if err != nil {
 		return nil, fmt.Errorf("DiagramService.UpdateDiagramMetadata - error getting diagram: %w", err)
 	}
 	if existing.ProjectID != projectID {
 		return nil, fmt.Errorf("DiagramService.UpdateDiagramMetadata - %w: diagram %d does not belong to project %d", domain.ErrAccessDenied, id, projectID)
+	}
+	if !existing.CanEdit() {
+		return nil, fmt.Errorf("DiagramService.UpdateDiagramMetadata - %w: cannot edit diagram in status %s", domain.ErrInvalidStatusTransition, existing.Status)
 	}
 	if name != nil {
 		existing.Name = *name
@@ -74,12 +78,15 @@ func (s *DiagramService) UpdateDiagramMetadata(ctx context.Context, id uint, pro
 }
 
 func (s *DiagramService) DeleteDiagram(ctx context.Context, id string, projectID uint) error {
-	diagram, err := s.diagramRepo.GetDiagramByID(ctx, id)
+	diagram, err := s.diagramRepo.GetDiagramByIDForUpdate(ctx, id)
 	if err != nil {
 		return fmt.Errorf("DiagramService.DeleteDiagram - error getting diagram: %w", err)
 	}
 	if diagram.ProjectID != projectID {
 		return fmt.Errorf("DiagramService.DeleteDiagram - %w: diagram %s does not belong to project %d", domain.ErrAccessDenied, id, projectID)
+	}
+	if !diagram.CanDelete() {
+		return fmt.Errorf("DiagramService.DeleteDiagram - %w: cannot delete diagram in status %s", domain.ErrInvalidStatusTransition, diagram.Status)
 	}
 	if err := s.diagramRepo.DeleteDiagram(ctx, id); err != nil {
 		return fmt.Errorf("DiagramService.DeleteDiagram - error deleting diagram: %w", err)
@@ -96,26 +103,31 @@ func (s *DiagramService) ListDiagramsByProjectID(ctx context.Context, projectID 
 }
 
 func (s *DiagramService) SaveDiagramData(ctx context.Context, id uint, projectID uint, data *domain.DiagramData) (*domain.Diagram, error) {
-	existing, err := s.diagramRepo.GetDiagramByID(ctx, fmt.Sprintf("%d", id))
+	existing, err := s.diagramRepo.GetDiagramByIDForUpdate(ctx, fmt.Sprintf("%d", id))
 	if err != nil {
 		return nil, fmt.Errorf("DiagramService.SaveDiagramData - error getting diagram: %w", err)
 	}
 	if existing.ProjectID != projectID {
 		return nil, fmt.Errorf("DiagramService.SaveDiagramData - %w: diagram %d does not belong to project %d", domain.ErrAccessDenied, id, projectID)
 	}
+	if !existing.CanEdit() {
+		return nil, fmt.Errorf("DiagramService.SaveDiagramData - %w: cannot edit diagram in status %s", domain.ErrInvalidStatusTransition, existing.Status)
+	}
 	if err := s.validateGraphIntegrity(data); err != nil {
 		return nil, fmt.Errorf("DiagramService.SaveDiagramData - validation error: %w", err)
 	}
+	if err := existing.TransitionTo(domain.StatusDraft); err != nil {
+		return nil, fmt.Errorf("DiagramService.SaveDiagramData - %w: %v", domain.ErrInvalidStatusTransition, err)
+	}
 	existing.Data = *data
-	existing.Status = domain.StatusPending
 	if err := s.diagramRepo.UpdateDiagram(ctx, existing); err != nil {
 		return nil, fmt.Errorf("DiagramService.SaveDiagramData - error updating diagram: %w", err)
 	}
 	return existing, nil
 }
 
-func(s *DiagramService) ValidateDiagramData(ctx context.Context, id uint, projectID uint, data *domain.DiagramData) (*domain.ValidationResult, error) {
-	existing, err := s.diagramRepo.GetDiagramByID(ctx, fmt.Sprintf("%d", id))
+func (s *DiagramService) ValidateDiagramData(ctx context.Context, id uint, projectID uint, data *domain.DiagramData) (*domain.ValidationResult, error) {
+	existing, err := s.diagramRepo.GetDiagramByIDForUpdate(ctx, fmt.Sprintf("%d", id))
 	if err != nil {
 		return nil, fmt.Errorf("DiagramService.ValidateDiagramData - error getting diagram: %w", err)
 	}
@@ -123,16 +135,27 @@ func(s *DiagramService) ValidateDiagramData(ctx context.Context, id uint, projec
 		return nil, fmt.Errorf("DiagramService.ValidateDiagramData - %w: diagram %d does not belong to project %d", domain.ErrAccessDenied, id, projectID)
 	}
 
+	if err := existing.TransitionTo(domain.StatusValidating); err != nil {
+		return nil, fmt.Errorf("DiagramService.ValidateDiagramData - %w: %v", domain.ErrInvalidStatusTransition, err)
+	}
+	if err := s.diagramRepo.UpdateDiagram(ctx, existing); err != nil {
+		return nil, fmt.Errorf("DiagramService.ValidateDiagramData - error persisting validating status: %w", err)
+	}
+
 	validationResult := s.validator.Validate(data)
 	
 	if validationResult.Valid {
-		existing.Status = domain.StatusValidated
+		if err := existing.TransitionTo(domain.StatusValidated); err != nil {
+			return nil, fmt.Errorf("DiagramService.ValidateDiagramData - %w: %v", domain.ErrInvalidStatusTransition, err)
+		}
 	} else {
-		existing.Status = domain.StatusValidationFailed
+		if err := existing.TransitionTo(domain.StatusFailed); err != nil {
+			return nil, fmt.Errorf("DiagramService.ValidateDiagramData - %w: %v", domain.ErrInvalidStatusTransition, err)
+		}
 	}
 
 	if err := s.diagramRepo.UpdateDiagram(ctx, existing); err != nil {
-		return nil, fmt.Errorf("DiagramService.ValidateDiagramData - error updating diagram: %w", err)
+		return nil, fmt.Errorf("DiagramService.ValidateDiagramData - error updating final diagram status: %w", err)
 	}
 	return &validationResult, nil
 }

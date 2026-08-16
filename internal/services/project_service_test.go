@@ -138,8 +138,8 @@ func TestProjectService_DeleteProject(t *testing.T) {
 	assert.NoError(t, err)
 
 	// Create associated diagrams
-	d1 := &domain.Diagram{Name: "Diag 1", ProjectID: project.ID, Status: domain.StatusCreated}
-	d2 := &domain.Diagram{Name: "Diag 2", ProjectID: project.ID, Status: domain.StatusCreated}
+	d1 := &domain.Diagram{Name: "Diag 1", ProjectID: project.ID, Status: domain.StatusDraft}
+	d2 := &domain.Diagram{Name: "Diag 2", ProjectID: project.ID, Status: domain.StatusDraft}
 	err = diagramRepo.CreateDiagram(ctx, d1)
 	assert.NoError(t, err)
 	err = diagramRepo.CreateDiagram(ctx, d2)

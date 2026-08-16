@@ -11,4 +11,7 @@ var (
 
 	// ErrInvalidData is returned when the input data is invalid.
 	ErrInvalidData = errors.New("invalid data")
+
+	// ErrInvalidStatusTransition is returned when an illegal status transition is attempted.
+	ErrInvalidStatusTransition = errors.New("invalid status transition")
 )

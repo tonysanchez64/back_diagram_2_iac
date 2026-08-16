@@ -75,7 +75,7 @@ func (h *ProjectHandler) CreateProject(c *gin.Context) {
 // @Tags projects
 // @Produce json
 // @Param project_id path int true "Project ID"
-// @Success 201 {object} dto.ProjectResponse
+// @Success 200 {object} dto.ProjectResponse
 // @Failure 500 {object} map[string]string
 // @Router /projects/{project_id} [get]
 func (h *ProjectHandler) GetProjectByID(c *gin.Context) {
@@ -93,7 +93,7 @@ func (h *ProjectHandler) GetProjectByID(c *gin.Context) {
 		return
 	}
 
-	c.JSON(http.StatusCreated, dto.ToProjectResponse(project))
+	c.JSON(http.StatusOK, dto.ToProjectResponse(project))
 }
 
 // UpdateProjectMetadata handles updating an existing project's basic metadata
@@ -104,7 +104,7 @@ func (h *ProjectHandler) GetProjectByID(c *gin.Context) {
 // @Produce json
 // @Param project_id path int true "Project ID"
 // @Param project body dto.UpdateProjectMetadataRequest true "Project update payload"
-// @Success 201 {object} dto.ProjectResponse
+// @Success 200 {object} dto.ProjectResponse
 // @Failure 400 {object} map[string]string
 // @Failure 500 {object} map[string]string
 // @Router /projects/{project_id} [patch]
@@ -137,7 +137,7 @@ func (h *ProjectHandler) UpdateProjectMetadata(c *gin.Context) {
 
 	h.logger.Info("Project metadata updated successfully", slog.Uint64("project_id", projectID))
 
-	c.JSON(http.StatusCreated, dto.ToProjectResponse(updatedProject))
+	c.JSON(http.StatusOK, dto.ToProjectResponse(updatedProject))
 }
 
 // DeleteProject handles deleting a project by ID

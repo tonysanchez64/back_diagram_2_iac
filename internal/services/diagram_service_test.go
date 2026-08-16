@@ -251,7 +251,7 @@ func TestDiagramService_CreateDiagram_SpecialPayloads(t *testing.T) {
 					ID:       "ec2-1",
 					Type:     "aws_instance",
 					Position: domain.Position{X: 100.5, Y: 200.75},
-					Properties: map[string]interface{}{
+					Properties: map[domain.PropertyKey]interface{}{
 						"instance_type": "t3.medium",
 						"tags": map[string]interface{}{
 							"Environment": "Production",
@@ -264,7 +264,7 @@ func TestDiagramService_CreateDiagram_SpecialPayloads(t *testing.T) {
 					ID:       "s3-1",
 					Type:     "aws_s3_bucket",
 					Position: domain.Position{X: 400, Y: 150},
-					Properties: map[string]interface{}{
+					Properties: map[domain.PropertyKey]interface{}{
 						"bucket_name": "production-assets-bucket",
 						"versioning":  true,
 					},
@@ -291,7 +291,7 @@ func TestDiagramService_CreateDiagram_SpecialPayloads(t *testing.T) {
 	// Check properties of first node (EC2)
 	ec2Node := dbDiagram.Data.Nodes[0]
 	assert.Equal(t, "ec2-1", ec2Node.ID)
-	assert.Equal(t, "aws_instance", ec2Node.Type)
+	assert.Equal(t, domain.ResourceType("aws_instance"), ec2Node.Type)
 	assert.Equal(t, "t3.medium", ec2Node.Properties["instance_type"])
 
 	// Case 2: SQL Injection Attempt in Name

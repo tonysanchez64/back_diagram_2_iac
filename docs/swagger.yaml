@@ -23,6 +23,19 @@ definitions:
     - description
     - name
     type: object
+  dto.DiagramDataRequest:
+    properties:
+      edges:
+        items:
+          $ref: '#/definitions/dto.EdgeDTO'
+        type: array
+      nodes:
+        items:
+          $ref: '#/definitions/dto.NodeDTO'
+        type: array
+    required:
+    - nodes
+    type: object
   dto.DiagramResponse:
     properties:
       edges:
@@ -97,19 +110,6 @@ definitions:
       name:
         type: string
     type: object
-  dto.SaveDiagramDataRequest:
-    properties:
-      edges:
-        items:
-          $ref: '#/definitions/dto.EdgeDTO'
-        type: array
-      nodes:
-        items:
-          $ref: '#/definitions/dto.NodeDTO'
-        type: array
-    required:
-    - nodes
-    type: object
   dto.UpdateDiagramMetadataRequest:
     properties:
       name:
@@ -127,6 +127,24 @@ definitions:
         maxLength: 50
         minLength: 3
         type: string
+    type: object
+  dto.ValidationErrorDTO:
+    properties:
+      message:
+        type: string
+      node_id:
+        type: string
+      type:
+        type: string
+    type: object
+  dto.ValidationResultRequest:
+    properties:
+      errors:
+        items:
+          $ref: '#/definitions/dto.ValidationErrorDTO'
+        type: array
+      valid:
+        type: boolean
     type: object
 host: localhost:8080
 info:
@@ -230,8 +248,8 @@ paths:
       produces:
       - application/json
       responses:
-        "201":
-          description: Created
+        "200":
+          description: OK
           schema:
             $ref: '#/definitions/dto.ProjectResponse'
         "500":
@@ -262,8 +280,8 @@ paths:
       produces:
       - application/json
       responses:
-        "201":
-          description: Created
+        "200":
+          description: OK
           schema:
             $ref: '#/definitions/dto.ProjectResponse'
         "400":
@@ -492,7 +510,7 @@ paths:
         name: diagram_data
         required: true
         schema:
-          $ref: '#/definitions/dto.SaveDiagramDataRequest'
+          $ref: '#/definitions/dto.DiagramDataRequest'
       produces:
       - application/json
       responses:
@@ -519,6 +537,56 @@ paths:
               type: string
             type: object
       summary: Save diagram data
+      tags:
+      - diagrams
+  /projects/{project_id}/diagrams/{diagram_id}/validate:
+    put:
+      consumes:
+      - application/json
+      description: Validate the data of a diagram
+      parameters:
+      - description: Project ID
+        in: path
+        name: project_id
+        required: true
+        type: integer
+      - description: Diagram ID
+        in: path
+        name: diagram_id
+        required: true
+        type: integer
+      - description: Diagram data
+        in: body
+        name: diagram_data
+        required: true
+        schema:
+          $ref: '#/definitions/dto.DiagramDataRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/dto.ValidationResultRequest'
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Validate diagram data
       tags:
       - diagrams
 swagger: "2.0"

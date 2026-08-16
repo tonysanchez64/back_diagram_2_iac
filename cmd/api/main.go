@@ -155,6 +155,7 @@ func setupRoutes(r *gin.Engine, projectHandler *handlers.ProjectHandler, diagram
 			diagrams.GET("/:diagram_id", diagramHandler.GetDiagramByID)            // GET /api/v1/projects/:project_id/diagrams/:diagram_id
 			diagrams.PATCH("/:diagram_id", diagramHandler.UpdateDiagramMetadata)   // PATCH /api/v1/projects/:project_id/diagrams/:diagram_id
 			diagrams.PUT("/:diagram_id/data", diagramHandler.SaveDiagramData)       // PUT /api/v1/projects/:project_id/diagrams/:diagram_id/data
+			diagrams.PUT("/:diagram_id/validate", diagramHandler.ValidateDiagramData) // PUT /api/v1/projects/:project_id/diagrams/:diagram_id/validate
 			diagrams.DELETE("/:diagram_id", diagramHandler.DeleteDiagram)          // DELETE /api/v1/projects/:project_id/diagrams/:diagram_id
 		}
 	}

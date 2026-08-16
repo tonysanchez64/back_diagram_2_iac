@@ -1,16 +1,16 @@
 package static
 
 import (
-	// Asegúrate de poner la ruta real a tu paquete domain
 	"github.com/tonysanchez64/diagram2iac/internal/domain" 
 )
 
-// registry contiene el diccionario estático de reglas para la infraestructura de AWS.
-var registry = map[string]domain.RuleDefinition{
+var registry = map[domain.ResourceType]domain.RuleDefinition{
 	"aws_vpc": {
 		ConnectionRules: domain.ConnectionRules{
-			AllowedOutbound:  nil,
+			RequiredInbound:  nil,
 			RequiredOutbound: nil,
+			AllowedOutbound:  nil,
+			MaxOutbound:      0,
 		},
 		Properties: map[domain.PropertyKey]domain.PropertyRule{
 			"cidr_block": {Required: true},
@@ -18,8 +18,10 @@ var registry = map[string]domain.RuleDefinition{
 	},
 	"aws_subnet": {
 		ConnectionRules: domain.ConnectionRules{
-			AllowedOutbound:  []domain.ResourceType{"aws_vpc"},
+			RequiredInbound:  nil,
 			RequiredOutbound: []domain.ResourceType{"aws_vpc"},
+			AllowedOutbound:  []domain.ResourceType{"aws_vpc"},
+			MaxOutbound:      1,
 		},
 		Properties: map[domain.PropertyKey]domain.PropertyRule{
 			"cidr_block": {Required: true},
@@ -27,15 +29,19 @@ var registry = map[string]domain.RuleDefinition{
 	},
 	"aws_security_group": {
 		ConnectionRules: domain.ConnectionRules{
-			AllowedOutbound:  []domain.ResourceType{"aws_vpc", "aws_security_group"},
+			RequiredInbound:  nil,
 			RequiredOutbound: []domain.ResourceType{"aws_vpc"},
+			AllowedOutbound:  []domain.ResourceType{"aws_vpc", "aws_security_group"},
+			MaxOutbound:      1,
 		},
 		Properties: map[domain.PropertyKey]domain.PropertyRule{},
 	},
 	"aws_ec2_instance": {
 		ConnectionRules: domain.ConnectionRules{
-			AllowedOutbound:  []domain.ResourceType{"aws_subnet", "aws_security_group"},
+			RequiredInbound:  nil,
 			RequiredOutbound: []domain.ResourceType{"aws_subnet"},
+			AllowedOutbound:  []domain.ResourceType{"aws_subnet", "aws_security_group"},
+			MaxOutbound:      -1,
 		},
 		Properties: map[domain.PropertyKey]domain.PropertyRule{
 			"ami":           {Required: true},

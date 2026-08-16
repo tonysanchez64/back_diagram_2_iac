@@ -6,7 +6,7 @@ import (
 )
 
 type StaticProvider struct {
-	rules map[string]domain.RuleDefinition
+	rules map[domain.ResourceType]domain.RuleDefinition
 }
 
 func NewStaticProvider() *StaticProvider {
@@ -15,7 +15,7 @@ func NewStaticProvider() *StaticProvider {
 	}
 }
 
-func (p *StaticProvider) GetRule(resourceType string) (domain.RuleDefinition, bool) {
+func (p *StaticProvider) GetRule(resourceType domain.ResourceType) (domain.RuleDefinition, bool) {
 	r, ok := p.rules[resourceType]
 	return r, ok
 }

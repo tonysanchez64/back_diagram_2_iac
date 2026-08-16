@@ -14,11 +14,8 @@ type PropertyRule struct {
 }
 
 type ConnectionRules struct {
+	RequiredInbound  []ResourceType
 	RequiredOutbound []ResourceType
 	AllowedOutbound  []ResourceType
-	DeniedOutbound   []ResourceType
-	MaxInbound       int
-	MinInbound       int
 	MaxOutbound      int
-	MinOutbound      int
 }

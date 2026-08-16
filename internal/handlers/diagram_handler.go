@@ -263,7 +263,7 @@ func (h *DiagramHandler) ListDiagrams(c *gin.Context) {
 // @Produce json
 // @Param project_id path int true "Project ID"
 // @Param diagram_id path int true "Diagram ID"
-// @Param diagram_data body dto.SaveDiagramDataRequest true "Diagram data"
+// @Param diagram_data body dto.DiagramDataRequest true "Diagram data"
 // @Success 200 {object} dto.DiagramResponse
 // @Failure 400 {object} map[string]string
 // @Failure 404 {object} map[string]string
@@ -320,8 +320,8 @@ func (h *DiagramHandler) SaveDiagramData(c *gin.Context) {
 // @Produce json
 // @Param project_id path int true "Project ID"
 // @Param diagram_id path int true "Diagram ID"
-// @Param diagram_data body dto.ValidateDiagramDataRequest true "Diagram data"
-// @Success 200 {object} dto.ValidationResult
+// @Param diagram_data body dto.DiagramDataRequest true "Diagram data"
+// @Success 200 {object} dto.ValidationResultRequest
 // @Failure 400 {object} map[string]string
 // @Failure 404 {object} map[string]string
 // @Failure 500 {object} map[string]string

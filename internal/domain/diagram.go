@@ -28,10 +28,10 @@ type DiagramData struct {
 }
 
 type Node struct {
-    ID       string   `json:"id"`
-    Type     string   `json:"type"`
-    Position Position `json:"position"`
-	Properties map[string]interface{} `json:"properties"`
+    ID         string                      `json:"id"`
+    Type       ResourceType                `json:"type"`
+    Position   Position                    `json:"position"`
+	Properties map[PropertyKey]interface{} `json:"properties"`
 }
 
 type Edge struct {

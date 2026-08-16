@@ -22,9 +22,12 @@ type DiagramResponse struct {
 }
 
 func ToDiagramResponse(d *domain.Diagram) DiagramResponse {
-	
 	nodesDTO := make([]NodeDTO, 0, len(d.Data.Nodes))
     for _, n := range d.Data.Nodes {
+        dtoProps := make(map[string]interface{}, len(n.Properties))
+        for k, v := range n.Properties {
+            dtoProps[string(k)] = v
+        }
         nodesDTO = append(nodesDTO, NodeDTO{
             ID:   n.ID,
             Type: n.Type,
@@ -32,7 +35,7 @@ func ToDiagramResponse(d *domain.Diagram) DiagramResponse {
                 X: n.Position.X,
                 Y: n.Position.Y,
             },
-            Properties: n.Properties,
+            Properties: dtoProps,
         })
     }
 
@@ -81,7 +84,7 @@ type DiagramDataRequest struct {
 
 type NodeDTO struct {
     ID       string   `json:"id" binding:"required"`
-    Type     string   `json:"type" binding:"required"`
+    Type     domain.ResourceType   `json:"type" binding:"required"`
     Position PositionDTO `json:"position" binding:"required"`
 	Properties map[string]interface{} `json:"properties"`
 }
@@ -99,11 +102,15 @@ type PositionDTO struct {
 func (req *DiagramDataRequest) ToModel() *domain.DiagramData {
     nodes := make([]domain.Node, len(req.Nodes))
     for i, n := range req.Nodes {
+        props := make(map[domain.PropertyKey]interface{}, len(n.Properties))
+        for k, v := range n.Properties {
+            props[domain.PropertyKey(k)] = v
+        }
         nodes[i] = domain.Node{
             ID:         n.ID,
             Type:       n.Type,
             Position:   domain.Position{X: n.Position.X, Y: n.Position.Y},
-            Properties: n.Properties,
+            Properties: props,
         }
     }
 

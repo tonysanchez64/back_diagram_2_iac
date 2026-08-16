@@ -1,0 +1,200 @@
+package handlers_test
+
+import (
+	"bytes"
+	"encoding/json"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+
+	"github.com/gin-gonic/gin"
+	"github.com/stretchr/testify/assert"
+	"github.com/tonysanchez64/diagram2iac/internal/domain"
+	"github.com/tonysanchez64/diagram2iac/internal/dto"
+	"github.com/tonysanchez64/diagram2iac/internal/engine/validator"
+	"github.com/tonysanchez64/diagram2iac/internal/engine/validator/provider/static"
+	"github.com/tonysanchez64/diagram2iac/internal/handlers"
+	"github.com/tonysanchez64/diagram2iac/internal/repository"
+	"github.com/tonysanchez64/diagram2iac/internal/services"
+	"gorm.io/driver/sqlite"
+	"gorm.io/gorm"
+)
+
+func setupTestRouter(t *testing.T) (*gin.Engine, *gorm.DB, *domain.Project, *domain.Diagram) {
+	gin.SetMode(gin.TestMode)
+	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	assert.NoError(t, err)
+
+	err = db.AutoMigrate(&domain.Project{}, &domain.Diagram{})
+	assert.NoError(t, err)
+
+	projectRepo := repository.NewGormProjectRepo(db)
+	diagramRepo := repository.NewGormDiagramRepo(db)
+
+	ruleProvider := static.NewStaticProvider()
+	valEngine := validator.NewValidationEngine(ruleProvider)
+
+	projectService := services.NewProjectService(projectRepo)
+	diagramService := services.NewDiagramService(diagramRepo, projectService, valEngine)
+
+	discardLogger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	diagramHandler := handlers.NewDiagramHandler(diagramService, discardLogger)
+
+	// Create test Project and Diagram
+	project := domain.NewProject("Test Project", "Description")
+	err = db.Create(project).Error
+	assert.NoError(t, err)
+
+	diagram := domain.NewDiagram("Test Diagram", domain.StatusCreated, domain.DiagramData{})
+	diagram.ProjectID = project.ID
+	err = db.Create(diagram).Error
+	assert.NoError(t, err)
+
+	r := gin.New()
+	api := r.Group("/api/v1")
+	{
+		diagrams := api.Group("/projects/:project_id/diagrams")
+		{
+			diagrams.PUT("/:diagram_id/validate", diagramHandler.ValidateDiagramData)
+		}
+	}
+
+	return r, db, project, diagram
+}
+
+func TestValidateDiagramData_Success_ValidDiagram(t *testing.T) {
+	router, db, _, diagram := setupTestRouter(t)
+
+	validPayload := dto.DiagramDataRequest{
+		Nodes: []dto.NodeDTO{
+			{
+				ID:   "vpc-1",
+				Type: "aws_vpc",
+				Position: dto.PositionDTO{X: 10, Y: 20},
+				Properties: map[string]interface{}{
+					"cidr_block": "10.0.0.0/16",
+				},
+			},
+			{
+				ID:   "subnet-1",
+				Type: "aws_subnet",
+				Position: dto.PositionDTO{X: 30, Y: 40},
+				Properties: map[string]interface{}{
+					"cidr_block": "10.0.1.0/24",
+				},
+			},
+		},
+		Edges: []dto.EdgeDTO{
+			{SourceID: "subnet-1", TargetID: "vpc-1"},
+		},
+	}
+
+	bodyBytes, err := json.Marshal(validPayload)
+	assert.NoError(t, err)
+
+	req, _ := http.NewRequest("PUT", "/api/v1/projects/1/diagrams/1/validate", bytes.NewBuffer(bodyBytes))
+	req.Header.Set("Content-Type", "application/json")
+	resp := httptest.NewRecorder()
+
+	router.ServeHTTP(resp, req)
+
+	assert.Equal(t, http.StatusOK, resp.Code)
+
+	var res dto.ValidationResultRequest
+	err = json.Unmarshal(resp.Body.Bytes(), &res)
+	assert.NoError(t, err)
+	assert.True(t, res.Valid)
+	assert.Empty(t, res.Errors)
+
+	// Check that Diagram status in DB was updated to validated
+	var updatedDiagram domain.Diagram
+	err = db.First(&updatedDiagram, diagram.ID).Error
+	assert.NoError(t, err)
+	assert.Equal(t, domain.StatusValidated, updatedDiagram.Status)
+}
+
+func TestValidateDiagramData_Success_InvalidDiagram(t *testing.T) {
+	router, db, _, diagram := setupTestRouter(t)
+
+	// Invalid Diagram Payload: Subnet missing required "cidr_block"
+	invalidPayload := dto.DiagramDataRequest{
+		Nodes: []dto.NodeDTO{
+			{
+				ID:       "subnet-1",
+				Type:     "aws_subnet",
+				Position: dto.PositionDTO{X: 30, Y: 40},
+				Properties: map[string]interface{}{
+					"cidr_block": "", // Empty required property
+				},
+			},
+		},
+		Edges: []dto.EdgeDTO{},
+	}
+
+	bodyBytes, err := json.Marshal(invalidPayload)
+	assert.NoError(t, err)
+
+	req, _ := http.NewRequest("PUT", "/api/v1/projects/1/diagrams/1/validate", bytes.NewBuffer(bodyBytes))
+	req.Header.Set("Content-Type", "application/json")
+	resp := httptest.NewRecorder()
+
+	router.ServeHTTP(resp, req)
+
+	assert.Equal(t, http.StatusOK, resp.Code)
+
+	var res dto.ValidationResultRequest
+	err = json.Unmarshal(resp.Body.Bytes(), &res)
+	assert.NoError(t, err)
+	assert.False(t, res.Valid)
+	assert.NotEmpty(t, res.Errors)
+
+	// Check that Diagram status in DB was updated to validation_failed
+	var updatedDiagram domain.Diagram
+	err = db.First(&updatedDiagram, diagram.ID).Error
+	assert.NoError(t, err)
+	assert.Equal(t, domain.StatusValidationFailed, updatedDiagram.Status)
+}
+
+func TestValidateDiagramData_BadRequest_InvalidJSON(t *testing.T) {
+	router, _, _, _ := setupTestRouter(t)
+
+	req, _ := http.NewRequest("PUT", "/api/v1/projects/1/diagrams/1/validate", bytes.NewBufferString("invalid json"))
+	req.Header.Set("Content-Type", "application/json")
+	resp := httptest.NewRecorder()
+
+	router.ServeHTTP(resp, req)
+
+	assert.Equal(t, http.StatusBadRequest, resp.Code)
+}
+
+func TestValidateDiagramData_BadRequest_InvalidID(t *testing.T) {
+	router, _, _, _ := setupTestRouter(t)
+
+	validPayload := dto.DiagramDataRequest{Nodes: []dto.NodeDTO{}, Edges: []dto.EdgeDTO{}}
+	bodyBytes, _ := json.Marshal(validPayload)
+
+	req, _ := http.NewRequest("PUT", "/api/v1/projects/abc/diagrams/1/validate", bytes.NewBuffer(bodyBytes))
+	req.Header.Set("Content-Type", "application/json")
+	resp := httptest.NewRecorder()
+
+	router.ServeHTTP(resp, req)
+
+	assert.Equal(t, http.StatusBadRequest, resp.Code)
+}
+
+func TestValidateDiagramData_NotFound_DiagramDoesNotExist(t *testing.T) {
+	router, _, _, _ := setupTestRouter(t)
+
+	validPayload := dto.DiagramDataRequest{Nodes: []dto.NodeDTO{}, Edges: []dto.EdgeDTO{}}
+	bodyBytes, _ := json.Marshal(validPayload)
+
+	req, _ := http.NewRequest("PUT", "/api/v1/projects/1/diagrams/9999/validate", bytes.NewBuffer(bodyBytes))
+	req.Header.Set("Content-Type", "application/json")
+	resp := httptest.NewRecorder()
+
+	router.ServeHTTP(resp, req)
+
+	assert.Equal(t, http.StatusNotFound, resp.Code)
+}

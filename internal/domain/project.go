@@ -1,6 +1,7 @@
 package domain
 
 import (
+	"fmt"
 	"time"
 )
 
@@ -19,4 +20,18 @@ func NewProject(name, description string) *Project {
 		Name:        name,
 		Description: description,
 	}
+}
+
+// UpdateMetadata updates project metadata while enforcing domain invariants.
+func (p *Project) UpdateMetadata(name *string, description *string) error {
+	if name != nil {
+		if *name == "" {
+			return fmt.Errorf("%w: project name cannot be empty", ErrInvalidData)
+		}
+		p.Name = *name
+	}
+	if description != nil {
+		p.Description = *description
+	}
+	return nil
 }

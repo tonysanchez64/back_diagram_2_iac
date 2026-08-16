@@ -45,11 +45,8 @@ func (s *ProjectService) UpdateProjectMetadata(ctx context.Context, id uint, nam
 	if err != nil {
 		return nil, fmt.Errorf("ProjectService.UpdateProjectMetadata - error getting project: %w", err)
 	}
-	if name != nil {
-		existing.Name = *name
-	}
-	if description != nil {
-		existing.Description = *description
+	if err := existing.UpdateMetadata(name, description); err != nil {
+		return nil, fmt.Errorf("ProjectService.UpdateProjectMetadata - %w", err)
 	}
 
 	if err := s.projectRepo.UpdateProject(ctx, existing); err != nil {

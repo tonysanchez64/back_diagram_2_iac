@@ -64,11 +64,8 @@ func (s *DiagramService) UpdateDiagramMetadata(ctx context.Context, id uint, pro
 	if existing.ProjectID != projectID {
 		return nil, fmt.Errorf("DiagramService.UpdateDiagramMetadata - %w: diagram %d does not belong to project %d", domain.ErrAccessDenied, id, projectID)
 	}
-	if !existing.CanEdit() {
-		return nil, fmt.Errorf("DiagramService.UpdateDiagramMetadata - %w: cannot edit diagram in status %s", domain.ErrInvalidStatusTransition, existing.Status)
-	}
-	if name != nil {
-		existing.Name = *name
+	if err := existing.UpdateMetadata(name); err != nil {
+		return nil, fmt.Errorf("DiagramService.UpdateDiagramMetadata - %w", err)
 	}
 	if err := s.diagramRepo.UpdateDiagram(ctx, existing); err != nil {
 		return nil, fmt.Errorf("DiagramService.UpdateDiagramMetadata - error updating diagram: %w", err)
@@ -110,16 +107,9 @@ func (s *DiagramService) SaveDiagramData(ctx context.Context, id uint, projectID
 	if existing.ProjectID != projectID {
 		return nil, fmt.Errorf("DiagramService.SaveDiagramData - %w: diagram %d does not belong to project %d", domain.ErrAccessDenied, id, projectID)
 	}
-	if !existing.CanEdit() {
-		return nil, fmt.Errorf("DiagramService.SaveDiagramData - %w: cannot edit diagram in status %s", domain.ErrInvalidStatusTransition, existing.Status)
+	if err := existing.UpdateData(data); err != nil {
+		return nil, fmt.Errorf("DiagramService.SaveDiagramData - %w", err)
 	}
-	if err := s.validateGraphIntegrity(data); err != nil {
-		return nil, fmt.Errorf("DiagramService.SaveDiagramData - validation error: %w", err)
-	}
-	if err := existing.TransitionTo(domain.StatusDraft); err != nil {
-		return nil, fmt.Errorf("DiagramService.SaveDiagramData - %w: %v", domain.ErrInvalidStatusTransition, err)
-	}
-	existing.Data = *data
 	if err := s.diagramRepo.UpdateDiagram(ctx, existing); err != nil {
 		return nil, fmt.Errorf("DiagramService.SaveDiagramData - error updating diagram: %w", err)
 	}
@@ -135,6 +125,7 @@ func (s *DiagramService) ValidateDiagramData(ctx context.Context, id uint, proje
 		return nil, fmt.Errorf("DiagramService.ValidateDiagramData - %w: diagram %d does not belong to project %d", domain.ErrAccessDenied, id, projectID)
 	}
 
+	// 1. Transition to VALIDATING and immediately persist to DB to lock concurrent requests
 	if err := existing.TransitionTo(domain.StatusValidating); err != nil {
 		return nil, fmt.Errorf("DiagramService.ValidateDiagramData - %w: %v", domain.ErrInvalidStatusTransition, err)
 	}
@@ -142,8 +133,10 @@ func (s *DiagramService) ValidateDiagramData(ctx context.Context, id uint, proje
 		return nil, fmt.Errorf("DiagramService.ValidateDiagramData - error persisting validating status: %w", err)
 	}
 
+	// 2. Execute validation
 	validationResult := s.validator.Validate(data)
 	
+	// 3. Transition to final status (VALIDATED or FAILED) and persist
 	if validationResult.Valid {
 		if err := existing.TransitionTo(domain.StatusValidated); err != nil {
 			return nil, fmt.Errorf("DiagramService.ValidateDiagramData - %w: %v", domain.ErrInvalidStatusTransition, err)
@@ -158,23 +151,4 @@ func (s *DiagramService) ValidateDiagramData(ctx context.Context, id uint, proje
 		return nil, fmt.Errorf("DiagramService.ValidateDiagramData - error updating final diagram status: %w", err)
 	}
 	return &validationResult, nil
-}
-	
-
-// validateGraphIntegrity evaluates the visual integrity of diagram connections.
-func (s *DiagramService) validateGraphIntegrity(data *domain.DiagramData) error {
-	nodeIDs := make(map[string]bool, len(data.Nodes))
-	for _, n := range data.Nodes {
-		nodeIDs[n.ID] = true
-	}
-
-	for _, e := range data.Edges {
-		if !nodeIDs[e.SourceID] {
-			return fmt.Errorf("validateDiagramData - %w: invalid edge source_id '%s' does not exist in nodes", domain.ErrInvalidData, e.SourceID)
-		}
-		if !nodeIDs[e.TargetID] {
-			return fmt.Errorf("validateDiagramData - %w: invalid edge target_id '%s' does not exist in nodes", domain.ErrInvalidData, e.TargetID)
-		}
-	}
-	return nil
 }

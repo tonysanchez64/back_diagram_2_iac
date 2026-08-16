@@ -1,6 +1,7 @@
 package domain
 
 import (
+	"fmt"
 	"time"
 )
 
@@ -43,4 +44,51 @@ func NewDiagram(name string, status Status, data DiagramData) *Diagram {
 		Status: status,
 		Data:   data,
 	}
+}
+
+// ValidateIntegrity verifies visual graph integrity (edges must point to existing nodes).
+func (dd *DiagramData) ValidateIntegrity() error {
+	nodeIDs := make(map[string]bool, len(dd.Nodes))
+	for _, n := range dd.Nodes {
+		nodeIDs[n.ID] = true
+	}
+
+	for _, e := range dd.Edges {
+		if !nodeIDs[e.SourceID] {
+			return fmt.Errorf("%w: invalid edge source_id '%s' does not exist in nodes", ErrInvalidData, e.SourceID)
+		}
+		if !nodeIDs[e.TargetID] {
+			return fmt.Errorf("%w: invalid edge target_id '%s' does not exist in nodes", ErrInvalidData, e.TargetID)
+		}
+	}
+	return nil
+}
+
+// UpdateMetadata updates diagram metadata while preserving domain invariants and state locks.
+func (d *Diagram) UpdateMetadata(name *string) error {
+	if !d.CanEdit() {
+		return fmt.Errorf("%w: cannot edit diagram in status %s", ErrInvalidStatusTransition, d.Status)
+	}
+	if name != nil {
+		if *name == "" {
+			return fmt.Errorf("%w: diagram name cannot be empty", ErrInvalidData)
+		}
+		d.Name = *name
+	}
+	return nil
+}
+
+// UpdateData updates the graph payload, validates graph integrity, and transitions status to DRAFT.
+func (d *Diagram) UpdateData(data *DiagramData) error {
+	if !d.CanEdit() {
+		return fmt.Errorf("%w: cannot edit diagram in status %s", ErrInvalidStatusTransition, d.Status)
+	}
+	if err := data.ValidateIntegrity(); err != nil {
+		return err
+	}
+	if err := d.TransitionTo(StatusDraft); err != nil {
+		return err
+	}
+	d.Data = *data
+	return nil
 }

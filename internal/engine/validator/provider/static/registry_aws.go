@@ -1,11 +1,11 @@
 package static
 
 import (
-	"github.com/tonysanchez64/diagram2iac/internal/domain" 
+	"github.com/tonysanchez64/diagram2iac/internal/domain"
 )
 
 var registry = map[domain.ResourceType]domain.RuleDefinition{
-	"aws_vpc": {
+	domain.ResourceTypeAWSVPC: {
 		ConnectionRules: domain.ConnectionRules{
 			RequiredInbound:  nil,
 			RequiredOutbound: nil,
@@ -13,39 +13,39 @@ var registry = map[domain.ResourceType]domain.RuleDefinition{
 			MaxOutbound:      0,
 		},
 		Properties: map[domain.PropertyKey]domain.PropertyRule{
-			"cidr_block": {Required: true},
+			domain.PropKeyCIDRBlock: {Required: true},
 		},
 	},
-	"aws_subnet": {
+	domain.ResourceTypeAWSSubnet: {
 		ConnectionRules: domain.ConnectionRules{
 			RequiredInbound:  nil,
-			RequiredOutbound: []domain.ResourceType{"aws_vpc"},
-			AllowedOutbound:  []domain.ResourceType{"aws_vpc"},
+			RequiredOutbound: []domain.ResourceType{domain.ResourceTypeAWSVPC},
+			AllowedOutbound:  []domain.ResourceType{domain.ResourceTypeAWSVPC},
 			MaxOutbound:      1,
 		},
 		Properties: map[domain.PropertyKey]domain.PropertyRule{
-			"cidr_block": {Required: true},
+			domain.PropKeyCIDRBlock: {Required: true},
 		},
 	},
-	"aws_security_group": {
+	domain.ResourceTypeAWSSecurityGroup: {
 		ConnectionRules: domain.ConnectionRules{
 			RequiredInbound:  nil,
-			RequiredOutbound: []domain.ResourceType{"aws_vpc"},
-			AllowedOutbound:  []domain.ResourceType{"aws_vpc", "aws_security_group"},
+			RequiredOutbound: []domain.ResourceType{domain.ResourceTypeAWSVPC},
+			AllowedOutbound:  []domain.ResourceType{domain.ResourceTypeAWSVPC, domain.ResourceTypeAWSSecurityGroup},
 			MaxOutbound:      1,
 		},
 		Properties: map[domain.PropertyKey]domain.PropertyRule{},
 	},
-	"aws_ec2_instance": {
+	domain.ResourceTypeAWSEC2Instance: {
 		ConnectionRules: domain.ConnectionRules{
 			RequiredInbound:  nil,
-			RequiredOutbound: []domain.ResourceType{"aws_subnet"},
-			AllowedOutbound:  []domain.ResourceType{"aws_subnet", "aws_security_group"},
+			RequiredOutbound: []domain.ResourceType{domain.ResourceTypeAWSSubnet},
+			AllowedOutbound:  []domain.ResourceType{domain.ResourceTypeAWSSubnet, domain.ResourceTypeAWSSecurityGroup},
 			MaxOutbound:      -1,
 		},
 		Properties: map[domain.PropertyKey]domain.PropertyRule{
-			"ami":           {Required: true},
-			"instance_type": {Required: true},
+			domain.PropKeyAMI:          {Required: true},
+			domain.PropKeyInstanceType: {Required: true},
 		},
 	},
 }

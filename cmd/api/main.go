@@ -43,7 +43,7 @@ func main() {
 	db := database.InitDB(cfg, log)
 
 	// Initialize Repositories
-	projectRepo, diagramRepo := initRepositories(db)
+	projectRepo, diagramRepo, targetRepo := initRepositories(db)
 
 	// Initialize Rule Provider
 	ruleProvider := setupRuleProvider()
@@ -52,11 +52,10 @@ func main() {
 	validator := validator.NewValidationEngine(ruleProvider)
 
 	// Initialize Services
-	projectService, diagramService := initServices(projectRepo, diagramRepo, validator)
+	projectService, diagramService, targetService := initServices(projectRepo, diagramRepo, targetRepo, validator)
 
 	// Initialize Handlers passing injected logger
-	projectHandler, diagramHandler := initHandlers(projectService, diagramService, log)
-
+	projectHandler, diagramHandler, targetHandler := initHandlers(projectService, diagramService, targetService, log)
 
 	// Create Gin Router and define Routes
 	r := gin.Default()
@@ -68,7 +67,7 @@ func main() {
 		AllowCredentials: true,
 		MaxAge:           12 * time.Hour,
 	}))
-	setupRoutes(r, projectHandler, diagramHandler)
+	setupRoutes(r, projectHandler, diagramHandler, targetHandler)
 
 	// Configure HTTP Server
 	srv := &http.Server{
@@ -109,29 +108,32 @@ func main() {
 	log.Info("👋 Server exiting")
 }
 
-// initRepositories instantiates repositories for projects and diagrams.
-func initRepositories(db *gorm.DB) (*repository.GormProjectRepo, *repository.GormDiagramRepo) {
+// initRepositories instantiates repositories for projects, diagrams, and targets.
+func initRepositories(db *gorm.DB) (*repository.GormProjectRepo, *repository.GormDiagramRepo, *repository.GormTargetRepo) {
 	projectRepo := repository.NewGormProjectRepo(db)
 	diagramRepo := repository.NewGormDiagramRepo(db)
-	return projectRepo, diagramRepo
+	targetRepo := repository.NewGormTargetRepo(db)
+	return projectRepo, diagramRepo, targetRepo
 }
 
 // initServices instantiates services using repositories.
-func initServices(projectRepo services.ProjectRepository, diagramRepo services.DiagramRepository, diagramValidator services.DiagramValidator) (*services.ProjectService, *services.DiagramService) {
+func initServices(projectRepo services.ProjectRepository, diagramRepo services.DiagramRepository, targetRepo services.TargetRepository, diagramValidator services.DiagramValidator) (*services.ProjectService, *services.DiagramService, *services.TargetService) {
 	projectService := services.NewProjectService(projectRepo)
 	diagramService := services.NewDiagramService(diagramRepo, projectService, diagramValidator)
-	return projectService, diagramService
+	targetService := services.NewTargetService(targetRepo)
+	return projectService, diagramService, targetService
 }
 
 // initHandlers instantiates handlers using services and injected logger.
-func initHandlers(projectService handlers.ProjectService, diagramService handlers.DiagramService, log *slog.Logger) (*handlers.ProjectHandler, *handlers.DiagramHandler) {
+func initHandlers(projectService handlers.ProjectService, diagramService handlers.DiagramService, targetService handlers.TargetService, log *slog.Logger) (*handlers.ProjectHandler, *handlers.DiagramHandler, *handlers.TargetHandler) {
 	projectHandler := handlers.NewProjectHandler(projectService, log)
 	diagramHandler := handlers.NewDiagramHandler(diagramService, log)
-	return projectHandler, diagramHandler
+	targetHandler := handlers.NewTargetHandler(targetService, log)
+	return projectHandler, diagramHandler, targetHandler
 }
 
 // setupRoutes maps routes groups to their handlers.
-func setupRoutes(r *gin.Engine, projectHandler *handlers.ProjectHandler, diagramHandler *handlers.DiagramHandler) {
+func setupRoutes(r *gin.Engine, projectHandler *handlers.ProjectHandler, diagramHandler *handlers.DiagramHandler, targetHandler *handlers.TargetHandler) {
 	// Register Swagger UI handler at /swagger/*any
 	r.GET("/swagger/*any", ginSwagger.WrapHandler(swaggerFiles.Handler))
 
@@ -157,6 +159,16 @@ func setupRoutes(r *gin.Engine, projectHandler *handlers.ProjectHandler, diagram
 			diagrams.PUT("/:diagram_id/data", diagramHandler.SaveDiagramData)       // PUT /api/v1/projects/:project_id/diagrams/:diagram_id/data
 			diagrams.PUT("/:diagram_id/validate", diagramHandler.ValidateDiagramData) // PUT /api/v1/projects/:project_id/diagrams/:diagram_id/validate
 			diagrams.DELETE("/:diagram_id", diagramHandler.DeleteDiagram)          // DELETE /api/v1/projects/:project_id/diagrams/:diagram_id
+		}
+
+		// Target Routes
+		targets := api.Group("/targets")
+		{
+			targets.POST("", targetHandler.CreateTarget)       // POST /api/v1/targets
+			targets.GET("", targetHandler.ListTargets)         // GET /api/v1/targets
+			targets.GET("/:id", targetHandler.GetTargetByID)   // GET /api/v1/targets/:id
+			targets.PUT("/:id", targetHandler.UpdateTarget)    // PUT /api/v1/targets/:id
+			targets.DELETE("/:id", targetHandler.DeleteTarget) // DELETE /api/v1/targets/:id
 		}
 	}
 }

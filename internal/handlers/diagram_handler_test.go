@@ -17,6 +17,7 @@ import (
 	"github.com/tonysanchez64/diagram2iac/internal/engine/validator"
 	"github.com/tonysanchez64/diagram2iac/internal/engine/validator/provider/static"
 	"github.com/tonysanchez64/diagram2iac/internal/handlers"
+	"github.com/tonysanchez64/diagram2iac/internal/crypto"
 	"github.com/tonysanchez64/diagram2iac/internal/repository"
 	"github.com/tonysanchez64/diagram2iac/internal/services"
 	"gorm.io/driver/sqlite"
@@ -24,11 +25,12 @@ import (
 )
 
 func setupTestRouter(t *testing.T) (*gin.Engine, *gorm.DB, *domain.Project, *domain.Diagram) {
+	_ = crypto.Init("12345678901234567890123456789012")
 	gin.SetMode(gin.TestMode)
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	assert.NoError(t, err)
 
-	err = db.AutoMigrate(&models.ProjectModel{}, &models.DiagramModel{})
+	err = db.AutoMigrate(&models.ProjectModel{}, &models.DiagramModel{}, &models.TargetModel{})
 	assert.NoError(t, err)
 
 	projectRepo := repository.NewGormProjectRepo(db)

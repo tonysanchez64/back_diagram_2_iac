@@ -11,6 +11,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
+	"github.com/tonysanchez64/diagram2iac/internal/crypto"
 	"github.com/tonysanchez64/diagram2iac/internal/database/models"
 	"github.com/tonysanchez64/diagram2iac/internal/dto"
 	"github.com/tonysanchez64/diagram2iac/internal/handlers"
@@ -21,6 +22,8 @@ import (
 )
 
 func setupTargetTestRouter(t *testing.T) *gin.Engine {
+	_ = crypto.Init("12345678901234567890123456789012")
+
 	gin.SetMode(gin.TestMode)
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	assert.NoError(t, err)
@@ -43,6 +46,7 @@ func setupTargetTestRouter(t *testing.T) *gin.Engine {
 			targets.GET("", targetHandler.ListTargets)
 			targets.GET("/:id", targetHandler.GetTargetByID)
 			targets.PUT("/:id", targetHandler.UpdateTarget)
+			targets.POST("/:id/rotate-credentials", targetHandler.RotateCredentials)
 			targets.DELETE("/:id", targetHandler.DeleteTarget)
 		}
 	}
@@ -57,6 +61,7 @@ func TestTargetHandler_CreateAndGet(t *testing.T) {
 		Name:     "Staging AWS",
 		Provider: "aws",
 		Credentials: map[string]interface{}{
+			"auth_type":  "aws_access_key",
 			"access_key": "AKIASTAGING",
 			"secret_key": "SECRETSTAGING",
 			"region":     "us-west-2",
@@ -84,4 +89,44 @@ func TestTargetHandler_CreateAndGet(t *testing.T) {
 
 	router.ServeHTTP(respGet, reqGet)
 	assert.Equal(t, http.StatusOK, respGet.Code)
+
+	// Update Name Only
+	newName := "Production AWS Renamed"
+	updatePayload := dto.UpdateTargetRequest{
+		Name: &newName,
+	}
+	updateBytes, _ := json.Marshal(updatePayload)
+	reqUpdate, _ := http.NewRequest("PUT", "/api/v1/targets/1", bytes.NewBuffer(updateBytes))
+	reqUpdate.Header.Set("Content-Type", "application/json")
+	respUpdate := httptest.NewRecorder()
+
+	router.ServeHTTP(respUpdate, reqUpdate)
+	assert.Equal(t, http.StatusOK, respUpdate.Code)
+
+	var updateResp dto.TargetResponse
+	err = json.Unmarshal(respUpdate.Body.Bytes(), &updateResp)
+	assert.NoError(t, err)
+	assert.Equal(t, "Production AWS Renamed", updateResp.Name)
+
+	// Rotate Credentials
+	rotatePayload := dto.RotateTargetCredentialsRequest{
+		Credentials: map[string]interface{}{
+			"auth_type":  "aws_access_key",
+			"access_key": "AKIASTAGINGROTATED",
+			"secret_key": "SECRETSTAGINGROTATED",
+			"region":     "eu-central-1",
+		},
+	}
+	rotateBytes, _ := json.Marshal(rotatePayload)
+	reqRotate, _ := http.NewRequest("POST", "/api/v1/targets/1/rotate-credentials", bytes.NewBuffer(rotateBytes))
+	reqRotate.Header.Set("Content-Type", "application/json")
+	respRotate := httptest.NewRecorder()
+
+	router.ServeHTTP(respRotate, reqRotate)
+	assert.Equal(t, http.StatusOK, respRotate.Code)
+
+	var rotateResp dto.TargetResponse
+	err = json.Unmarshal(respRotate.Body.Bytes(), &rotateResp)
+	assert.NoError(t, err)
+	assert.Equal(t, "Production AWS Renamed", rotateResp.Name)
 }

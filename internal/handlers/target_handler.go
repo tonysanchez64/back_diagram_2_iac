@@ -14,7 +14,8 @@ import (
 type TargetService interface {
 	CreateTarget(ctx context.Context, target *domain.Target) (*domain.Target, error)
 	GetTargetByID(ctx context.Context, id string) (*domain.Target, error)
-	UpdateTarget(ctx context.Context, id string, name *string, creds domain.Credentials) (*domain.Target, error)
+	UpdateTarget(ctx context.Context, id string, name *string) (*domain.Target, error)
+	RotateCredentials(ctx context.Context, id string, creds domain.Credentials) (*domain.Target, error)
 	DeleteTarget(ctx context.Context, id string) error
 	ListTargets(ctx context.Context, page, limit int) ([]*domain.Target, int64, error)
 }
@@ -122,29 +123,51 @@ func (h *TargetHandler) UpdateTarget(c *gin.Context) {
 		return
 	}
 
-	existing, err := h.targetService.GetTargetByID(ctx, idStr)
+	updated, err := h.targetService.UpdateTarget(ctx, idStr, req.Name)
 	if err != nil {
 		if errors.Is(err, domain.ErrNotFound) {
 			c.JSON(http.StatusNotFound, gin.H{"error": "target not found"})
 			return
 		}
-		h.logger.Error("TargetHandler.UpdateTarget - error fetching existing target", slog.String("id", idStr), slog.String("error", err.Error()))
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to fetch target"})
+		h.logger.Error("TargetHandler.UpdateTarget - error updating target", slog.String("id", idStr), slog.String("error", err.Error()))
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to update target"})
 		return
 	}
 
-	var parsedCreds domain.Credentials
-	if req.Credentials != nil {
-		var err error
-		parsedCreds, err = dto.ParseCredentialsFromMap(existing.Provider, req.Credentials)
-		if err != nil {
-			h.logger.Warn("TargetHandler.UpdateTarget - invalid credentials format", slog.String("error", err.Error()))
-			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-			return
-		}
+	c.JSON(http.StatusOK, dto.ToTargetResponse(updated))
+}
+
+// RotateCredentials rotates credentials for an existing target
+// @Summary Rotate target credentials
+// @Tags targets
+// @Accept json
+// @Produce json
+// @Param id path string true "Target ID"
+// @Param request body dto.RotateTargetCredentialsRequest true "New credentials payload"
+// @Success 200 {object} dto.TargetResponse
+// @Failure 400 {object} map[string]string
+// @Failure 404 {object} map[string]string
+// @Failure 500 {object} map[string]string
+// @Router /targets/{id}/rotate-credentials [post]
+func (h *TargetHandler) RotateCredentials(c *gin.Context) {
+	idStr := c.Param("id")
+	ctx := c.Request.Context()
+
+	var req dto.RotateTargetCredentialsRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		h.logger.Warn("TargetHandler.RotateCredentials - invalid payload", slog.String("error", err.Error()))
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
 	}
 
-	updated, err := h.targetService.UpdateTarget(ctx, idStr, req.Name, parsedCreds)
+	parsedCreds, err := req.ToCredentials()
+	if err != nil {
+		h.logger.Warn("TargetHandler.RotateCredentials - invalid credentials format", slog.String("error", err.Error()))
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
+	updated, err := h.targetService.RotateCredentials(ctx, idStr, parsedCreds)
 	if err != nil {
 		if errors.Is(err, domain.ErrNotFound) {
 			c.JSON(http.StatusNotFound, gin.H{"error": "target not found"})
@@ -154,8 +177,8 @@ func (h *TargetHandler) UpdateTarget(c *gin.Context) {
 			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 			return
 		}
-		h.logger.Error("TargetHandler.UpdateTarget - error updating target", slog.String("id", idStr), slog.String("error", err.Error()))
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to update target"})
+		h.logger.Error("TargetHandler.RotateCredentials - error rotating credentials", slog.String("id", idStr), slog.String("error", err.Error()))
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to rotate credentials"})
 		return
 	}
 

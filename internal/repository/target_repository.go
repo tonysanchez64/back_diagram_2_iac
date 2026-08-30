@@ -27,7 +27,6 @@ func (r *GormTargetRepo) CreateTarget(ctx context.Context, target *domain.Target
 	if err := r.db.WithContext(ctx).Create(entity).Error; err != nil {
 		return fmt.Errorf("GormTargetRepo.CreateTarget - error creating target: %w", err)
 	}
-	*target = *toDomainTarget(entity)
 	return nil
 }
 
@@ -39,7 +38,11 @@ func (r *GormTargetRepo) GetTargetByID(ctx context.Context, id string) (*domain.
 		}
 		return nil, fmt.Errorf("GormTargetRepo.GetTargetByID - error getting target: %w", err)
 	}
-	return toDomainTarget(&entity), nil
+	target, err := toDomainTarget(&entity)
+	if err != nil {
+		return nil, fmt.Errorf("GormTargetRepo.GetTargetByID - error mapping target: %w", err)
+	}
+	return target, nil
 }
 
 func (r *GormTargetRepo) GetTargetByIDForUpdate(ctx context.Context, id string) (*domain.Target, error) {
@@ -50,12 +53,16 @@ func (r *GormTargetRepo) GetTargetByIDForUpdate(ctx context.Context, id string) 
 		}
 		return nil, fmt.Errorf("GormTargetRepo.GetTargetByIDForUpdate - error getting target for update: %w", err)
 	}
-	return toDomainTarget(&entity), nil
+	target, err := toDomainTarget(&entity)
+	if err != nil {
+		return nil, fmt.Errorf("GormTargetRepo.GetTargetByIDForUpdate - error mapping target: %w", err)
+	}
+	return target, nil
 }
 
 func (r *GormTargetRepo) UpdateTarget(ctx context.Context, target *domain.Target) error {
 	entity := toEntityTarget(target)
-	if err := r.db.WithContext(ctx).Model(&models.TargetModel{}).Where("id = ?", target.ID).Updates(entity).Error; err != nil {
+	if err := r.db.WithContext(ctx).Save(entity).Error; err != nil {
 		return fmt.Errorf("GormTargetRepo.UpdateTarget - error updating target: %w", err)
 	}
 	return nil
@@ -86,7 +93,11 @@ func (r *GormTargetRepo) ListTargets(ctx context.Context, page, limit int) ([]*d
 
 	targets := make([]*domain.Target, len(entities))
 	for i, e := range entities {
-		targets[i] = toDomainTarget(&e)
+		target, err := toDomainTarget(&e)
+		if err != nil {
+			return nil, 0, fmt.Errorf("GormTargetRepo.ListTargets - error mapping target: %w", err)
+		}
+		targets[i] = target
 	}
 
 	return targets, total, nil

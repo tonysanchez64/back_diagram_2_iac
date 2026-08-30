@@ -14,10 +14,6 @@ const (
 	ProviderTf    Provider = "tf"
 )
 
-type Credentials interface {
-	GetProvider() Provider
-}
-
 type Target struct {
 	ID          uint
 	CreatedAt   time.Time
@@ -53,22 +49,30 @@ func (t *Target) Validate() error {
 	if t.Credentials.GetProvider() != t.Provider {
 		return fmt.Errorf("%w: credentials provider mismatch", ErrInvalidData)
 	}
+	if err := t.Credentials.Validate(); err != nil {
+		return fmt.Errorf("%w: %s", ErrInvalidData, err.Error())
+	}
 	return nil
 }
 
-func (t *Target) Update(name *string, creds Credentials) error {
+func (t *Target) Update(name *string) error {
 	if name != nil {
 		if *name == "" {
 			return fmt.Errorf("%w: target name cannot be empty", ErrInvalidData)
 		}
 		t.Name = *name
 	}
-	if creds != nil {
-		if creds.GetProvider() != t.Provider {
-			return fmt.Errorf("%w: credentials provider mismatch", ErrInvalidData)
-		}
-		t.Credentials = creds
+	return t.Validate()
+}
+
+func (t *Target) RotateCredentials(creds Credentials) error {
+	if creds == nil {
+		return fmt.Errorf("%w: target credentials cannot be nil", ErrInvalidData)
 	}
+	if creds.GetProvider() != t.Provider {
+		return fmt.Errorf("%w: credentials provider mismatch", ErrInvalidData)
+	}
+	t.Credentials = creds
 	return t.Validate()
 }
 
@@ -79,14 +83,4 @@ func (p Provider) IsValid() bool {
 	default:
 		return false
 	}
-}
-
-type AwsCredentials struct {
-	AccessKey string `json:"access_key"`
-	SecretKey string `json:"secret_key"`
-	Region    string `json:"region"`
-}
-
-func (c AwsCredentials) GetProvider() Provider {
-	return ProviderAWS
 }

@@ -15,17 +15,19 @@ type CreateTargetRequest struct {
 }
 
 type UpdateTargetRequest struct {
-	Name        *string                `json:"name" binding:"omitempty,min=3,max=50"`
-	Credentials map[string]interface{} `json:"credentials" binding:"omitempty"`
+	Name *string `json:"name" binding:"omitempty,min=3,max=50"`
+}
+
+type RotateTargetCredentialsRequest struct {
+	Credentials map[string]interface{} `json:"credentials" binding:"required"`
 }
 
 type TargetResponse struct {
-	ID          uint               `json:"id"`
-	CreatedAt   time.Time          `json:"createdAt"`
-	UpdatedAt   time.Time          `json:"updatedAt"`
-	Name        string             `json:"name"`
-	Provider    domain.Provider    `json:"provider"`
-	Credentials domain.Credentials `json:"credentials,omitempty"`
+	ID        uint            `json:"id"`
+	CreatedAt time.Time       `json:"createdAt"`
+	UpdatedAt time.Time       `json:"updatedAt"`
+	Name      string          `json:"name"`
+	Provider  domain.Provider `json:"provider"`
 }
 
 func ToTargetResponse(t *domain.Target) TargetResponse {
@@ -34,12 +36,11 @@ func ToTargetResponse(t *domain.Target) TargetResponse {
 	}
 
 	return TargetResponse{
-		ID:          t.ID,
-		CreatedAt:   t.CreatedAt,
-		UpdatedAt:   t.UpdatedAt,
-		Name:        t.Name,
-		Provider:    t.Provider,
-		Credentials: t.Credentials,
+		ID:        t.ID,
+		CreatedAt: t.CreatedAt,
+		UpdatedAt: t.UpdatedAt,
+		Name:      t.Name,
+		Provider:  t.Provider,
 	}
 }
 
@@ -52,18 +53,18 @@ func ToTargetResponseList(targets []*domain.Target) []TargetResponse {
 }
 
 func (req *CreateTargetRequest) ToModel() (*domain.Target, error) {
-	creds, err := parseCredentials(req.Provider, req.Credentials)
+	creds, err := parseCredentials(req.Credentials)
 	if err != nil {
 		return nil, err
 	}
 	return domain.NewTarget(req.Name, req.Provider, creds)
 }
 
-func ParseCredentialsFromMap(provider domain.Provider, raw map[string]interface{}) (domain.Credentials, error) {
-	return parseCredentials(provider, raw)
+func (req *RotateTargetCredentialsRequest) ToCredentials() (domain.Credentials, error) {
+	return parseCredentials(req.Credentials)
 }
 
-func parseCredentials(provider domain.Provider, raw map[string]interface{}) (domain.Credentials, error) {
+func parseCredentials(raw map[string]interface{}) (domain.Credentials, error) {
 	if raw == nil {
 		return nil, fmt.Errorf("%w: credentials map cannot be nil", domain.ErrInvalidData)
 	}
@@ -73,17 +74,9 @@ func parseCredentials(provider domain.Provider, raw map[string]interface{}) (dom
 		return nil, fmt.Errorf("%w: invalid credentials format", domain.ErrInvalidData)
 	}
 
-	switch provider {
-	case domain.ProviderAWS:
-		var awsCreds domain.AwsCredentials
-		if err := json.Unmarshal(bytes, &awsCreds); err != nil {
-			return nil, fmt.Errorf("%w: invalid AWS credentials schema", domain.ErrInvalidData)
-		}
-		if awsCreds.AccessKey == "" || awsCreds.SecretKey == "" || awsCreds.Region == "" {
-			return nil, fmt.Errorf("%w: aws credentials require access_key, secret_key, and region", domain.ErrInvalidData)
-		}
-		return awsCreds, nil
-	default:
-		return nil, fmt.Errorf("%w: unsupported provider '%s'", domain.ErrInvalidData, provider)
+	creds, err := domain.ParseCredentialsFromBytes(bytes)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %s", domain.ErrInvalidData, err.Error())
 	}
+	return creds, nil
 }

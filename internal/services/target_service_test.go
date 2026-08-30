@@ -11,14 +11,15 @@ import (
 	"github.com/tonysanchez64/diagram2iac/internal/services"
 )
 
-func TestTargetService_CRUD(t *testing.T) {
+func TestTargetService_CRUD_And_Rotation(t *testing.T) {
 	db := setupTestDB(t)
 	repo := repository.NewGormTargetRepo(db)
 	service := services.NewTargetService(repo)
 	ctx := context.Background()
 
 	// 1. Create Target
-	creds := domain.AwsCredentials{
+	creds := domain.AwsAccessKeyCredentials{
+		AuthType:  domain.AuthTypeAWSAccessKey,
 		AccessKey: "AKIAEXAMPLE",
 		SecretKey: "SECRETEXAMPLE",
 		Region:    "us-east-1",
@@ -44,24 +45,31 @@ func TestTargetService_CRUD(t *testing.T) {
 	assert.Equal(t, created.ID, fetched.ID)
 	assert.Equal(t, "Production AWS", fetched.Name)
 
-	// 3. Update Target
+	// 3. Update Target Name (credentials are not modified)
 	newName := "Production AWS Primary"
-	updatedCreds := domain.AwsCredentials{
-		AccessKey: "AKIAEXAMPLEUPDATED",
-		SecretKey: "SECRETEXAMPLEUPDATED",
-		Region:    "eu-west-1",
-	}
-	updated, err := service.UpdateTarget(ctx, "1", &newName, updatedCreds)
+	updated, err := service.UpdateTarget(ctx, "1", &newName)
 	assert.NoError(t, err)
 	assert.Equal(t, "Production AWS Primary", updated.Name)
 
-	// 4. List Targets
+	// 4. Rotate Target Credentials
+	rotatedCreds := domain.AwsAccessKeyCredentials{
+		AuthType:  domain.AuthTypeAWSAccessKey,
+		AccessKey: "AKIAEXAMPLEROTATED",
+		SecretKey: "SECRETEXAMPLEROTATED",
+		Region:    "eu-west-1",
+	}
+	rotated, err := service.RotateCredentials(ctx, "1", rotatedCreds)
+	assert.NoError(t, err)
+	assert.Equal(t, "Production AWS Primary", rotated.Name)
+	assert.Equal(t, "AKIAEXAMPLEROTATED", rotated.Credentials.(domain.AwsAccessKeyCredentials).AccessKey)
+
+	// 5. List Targets
 	targets, total, err := service.ListTargets(ctx, 1, 10)
 	assert.NoError(t, err)
 	assert.Equal(t, int64(1), total)
 	assert.Len(t, targets, 1)
 
-	// 5. Delete Target
+	// 6. Delete Target
 	err = service.DeleteTarget(ctx, "1")
 	assert.NoError(t, err)
 

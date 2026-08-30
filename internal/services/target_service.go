@@ -50,18 +50,35 @@ func (s *TargetService) GetTargetByID(ctx context.Context, id string) (*domain.T
 	return target, nil
 }
 
-func (s *TargetService) UpdateTarget(ctx context.Context, id string, name *string, creds domain.Credentials) (*domain.Target, error) {
+func (s *TargetService) UpdateTarget(ctx context.Context, id string, name *string) (*domain.Target, error) {
 	target, err := s.targetRepo.GetTargetByIDForUpdate(ctx, id)
 	if err != nil {
 		return nil, fmt.Errorf("TargetService.UpdateTarget - error retrieving target: %w", err)
 	}
 
-	if err := target.Update(name, creds); err != nil {
+	if err := target.Update(name); err != nil {
 		return nil, fmt.Errorf("TargetService.UpdateTarget - %w", err)
 	}
 
 	if err := s.targetRepo.UpdateTarget(ctx, target); err != nil {
 		return nil, fmt.Errorf("TargetService.UpdateTarget - error updating target: %w", err)
+	}
+
+	return target, nil
+}
+
+func (s *TargetService) RotateCredentials(ctx context.Context, id string, creds domain.Credentials) (*domain.Target, error) {
+	target, err := s.targetRepo.GetTargetByIDForUpdate(ctx, id)
+	if err != nil {
+		return nil, fmt.Errorf("TargetService.RotateCredentials - error retrieving target: %w", err)
+	}
+
+	if err := target.RotateCredentials(creds); err != nil {
+		return nil, fmt.Errorf("TargetService.RotateCredentials - %w", err)
+	}
+
+	if err := s.targetRepo.UpdateTarget(ctx, target); err != nil {
+		return nil, fmt.Errorf("TargetService.RotateCredentials - error updating target credentials: %w", err)
 	}
 
 	return target, nil

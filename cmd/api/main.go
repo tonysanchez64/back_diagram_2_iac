@@ -15,6 +15,7 @@ import (
 	ginSwagger "github.com/swaggo/gin-swagger"
 	_ "github.com/tonysanchez64/diagram2iac/docs"
 	"github.com/tonysanchez64/diagram2iac/internal/config"
+	"github.com/tonysanchez64/diagram2iac/internal/crypto"
 	"github.com/tonysanchez64/diagram2iac/internal/database"
 	"github.com/tonysanchez64/diagram2iac/internal/engine/validator"
 	"github.com/tonysanchez64/diagram2iac/internal/engine/validator/provider/static"
@@ -36,6 +37,8 @@ func main() {
 
 	// Initialize structured logger instance
 	log := logger.New(cfg.Env)
+
+	crypto.Init(cfg.EncryptionKey)
 
 	gin.SetMode(cfg.GinMode)
 
@@ -164,11 +167,12 @@ func setupRoutes(r *gin.Engine, projectHandler *handlers.ProjectHandler, diagram
 		// Target Routes
 		targets := api.Group("/targets")
 		{
-			targets.POST("", targetHandler.CreateTarget)       // POST /api/v1/targets
-			targets.GET("", targetHandler.ListTargets)         // GET /api/v1/targets
-			targets.GET("/:id", targetHandler.GetTargetByID)   // GET /api/v1/targets/:id
-			targets.PUT("/:id", targetHandler.UpdateTarget)    // PUT /api/v1/targets/:id
-			targets.DELETE("/:id", targetHandler.DeleteTarget) // DELETE /api/v1/targets/:id
+			targets.POST("", targetHandler.CreateTarget)                            // POST /api/v1/targets
+			targets.GET("", targetHandler.ListTargets)                              // GET /api/v1/targets
+			targets.GET("/:id", targetHandler.GetTargetByID)                        // GET /api/v1/targets/:id
+			targets.PUT("/:id", targetHandler.UpdateTarget)                         // PUT /api/v1/targets/:id
+			targets.POST("/:id/rotate-credentials", targetHandler.RotateCredentials) // POST /api/v1/targets/:id/rotate-credentials
+			targets.DELETE("/:id", targetHandler.DeleteTarget)                      // DELETE /api/v1/targets/:id
 		}
 	}
 }

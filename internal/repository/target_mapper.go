@@ -2,6 +2,7 @@ package repository
 
 import (
 	"encoding/json"
+	"fmt"
 	"time"
 
 	"github.com/tonysanchez64/diagram2iac/internal/database/models"
@@ -10,9 +11,9 @@ import (
 )
 
 // toDomainTarget maps a GORM TargetModel to a pure domain Target.
-func toDomainTarget(m *models.TargetModel) *domain.Target {
+func toDomainTarget(m *models.TargetModel) (*domain.Target, error) {
 	if m == nil {
-		return nil
+		return nil, nil
 	}
 
 	var deletedAt *time.Time
@@ -23,11 +24,10 @@ func toDomainTarget(m *models.TargetModel) *domain.Target {
 
 	var creds domain.Credentials
 	if m.Credentials != "" {
-		switch m.Provider {
-		case domain.ProviderAWS:
-			var awsCreds domain.AwsCredentials
-			_ = json.Unmarshal([]byte(m.Credentials), &awsCreds)
-			creds = awsCreds
+		var err error
+		creds, err = domain.ParseCredentialsFromBytes([]byte(m.Credentials))
+		if err != nil {
+			return nil, fmt.Errorf("error parsing credentials from target %d: %w", m.ID, err)
 		}
 	}
 
@@ -39,7 +39,7 @@ func toDomainTarget(m *models.TargetModel) *domain.Target {
 		Name:        m.Name,
 		Provider:    m.Provider,
 		Credentials: creds,
-	}
+	}, nil
 }
 
 // toEntityTarget maps a pure domain Target to a GORM TargetModel.

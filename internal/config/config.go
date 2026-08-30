@@ -15,6 +15,8 @@ type Config struct {
 	GinMode            string
 	Env                string
 	CORSAllowedOrigins []string
+	EncryptionKey      string
+	
 }
 
 // Load reads configuration from the environment variables, loading a .env file if present.
@@ -28,6 +30,7 @@ func Load() *Config {
 	databaseURL := getEnvOrDefault("DATABASE_URL", "")
 	ginMode := getEnvOrDefault("GIN_MODE", "debug")
 	env := getEnvOrDefault("ENV", "dev")
+	encryptionKey := getEnvOrDefault("ENCRYPTION_KEY", "")
 
 	corsOriginsStr := getEnvOrDefault("CORS_ALLOWED_ORIGINS", "")
 	var corsAllowedOrigins []string
@@ -49,6 +52,10 @@ func Load() *Config {
 		}
 	}
 
+	if encryptionKey == "" {
+		log.Fatalf("FATAL: ENCRYPTION_KEY is required but not set")
+	}
+
 	return &Config{
 		Port:               port,
 		DBDriver:           dbDriver,
@@ -56,6 +63,7 @@ func Load() *Config {
 		GinMode:            ginMode,
 		Env:                env,
 		CORSAllowedOrigins: corsAllowedOrigins,
+		EncryptionKey:      encryptionKey,
 	}
 }
 

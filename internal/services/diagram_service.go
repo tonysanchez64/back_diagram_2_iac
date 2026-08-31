@@ -22,13 +22,15 @@ type DiagramRepository interface {
 type DiagramService struct {
 	diagramRepo    DiagramRepository
 	projectService *ProjectService
-	validator DiagramValidator
+	targetService  *TargetService
+	validator      DiagramValidator
 }
 
-func NewDiagramService(diagramRepo DiagramRepository, projectService *ProjectService, validator DiagramValidator) *DiagramService {
+func NewDiagramService(diagramRepo DiagramRepository, projectService *ProjectService, targetService *TargetService, validator DiagramValidator) *DiagramService {
 	return &DiagramService{
 		diagramRepo:    diagramRepo,
 		projectService: projectService,
+		targetService:  targetService,
 		validator:      validator,
 	}
 }
@@ -39,6 +41,15 @@ func (s *DiagramService) CreateDiagram(ctx context.Context, diagram *domain.Diag
 	if _, err := s.projectService.GetProjectByID(ctx, projectIDStr); err != nil {
 		return nil, fmt.Errorf("DiagramService.CreateDiagram - parent project with ID %d does not exist: %w", diagram.ProjectID, err)
 	}
+
+	// Verify target exists if provided
+	if diagram.TargetID != nil && s.targetService != nil {
+		targetIDStr := fmt.Sprintf("%d", *diagram.TargetID)
+		if _, err := s.targetService.GetTargetByID(ctx, targetIDStr); err != nil {
+			return nil, fmt.Errorf("DiagramService.CreateDiagram - target with ID %d does not exist: %w", *diagram.TargetID, err)
+		}
+	}
+
 	if err := s.diagramRepo.CreateDiagram(ctx, diagram); err != nil {
 		return nil, fmt.Errorf("DiagramService.CreateDiagram - error creating diagram: %w", err)
 	}
@@ -56,7 +67,7 @@ func (s *DiagramService) GetDiagramByID(ctx context.Context, id string, projectI
 	return diagram, nil
 }
 
-func (s *DiagramService) UpdateDiagramMetadata(ctx context.Context, id uint, projectID uint, name *string) (*domain.Diagram, error) {
+func (s *DiagramService) UpdateDiagramMetadata(ctx context.Context, id uint, projectID uint, name *string, targetID *uint) (*domain.Diagram, error) {
 	existing, err := s.diagramRepo.GetDiagramByIDForUpdate(ctx, fmt.Sprintf("%d", id))
 	if err != nil {
 		return nil, fmt.Errorf("DiagramService.UpdateDiagramMetadata - error getting diagram: %w", err)
@@ -64,7 +75,16 @@ func (s *DiagramService) UpdateDiagramMetadata(ctx context.Context, id uint, pro
 	if existing.ProjectID != projectID {
 		return nil, fmt.Errorf("DiagramService.UpdateDiagramMetadata - %w: diagram %d does not belong to project %d", domain.ErrAccessDenied, id, projectID)
 	}
-	if err := existing.UpdateMetadata(name); err != nil {
+
+	// Verify target exists if provided
+	if targetID != nil && s.targetService != nil {
+		targetIDStr := fmt.Sprintf("%d", *targetID)
+		if _, err := s.targetService.GetTargetByID(ctx, targetIDStr); err != nil {
+			return nil, fmt.Errorf("DiagramService.UpdateDiagramMetadata - target with ID %d does not exist: %w", *targetID, err)
+		}
+	}
+
+	if err := existing.UpdateMetadata(name, targetID); err != nil {
 		return nil, fmt.Errorf("DiagramService.UpdateDiagramMetadata - %w", err)
 	}
 	if err := s.diagramRepo.UpdateDiagram(ctx, existing); err != nil {

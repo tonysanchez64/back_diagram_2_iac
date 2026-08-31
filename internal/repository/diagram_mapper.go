@@ -27,6 +27,7 @@ func toDomainDiagram(m *models.DiagramModel) *domain.Diagram {
 		Name:      m.Name,
 		Status:    m.Status,
 		ProjectID: m.ProjectID,
+		TargetID:  m.TargetID,
 		Data:      m.Data,
 	}
 }
@@ -52,6 +53,7 @@ func toEntityDiagram(d *domain.Diagram) *models.DiagramModel {
 		Name:      d.Name,
 		Status:    d.Status,
 		ProjectID: d.ProjectID,
+		TargetID:  d.TargetID,
 		Data:      d.Data,
 	}
 }

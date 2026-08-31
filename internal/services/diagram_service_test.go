@@ -17,7 +17,9 @@ func TestDiagramService_CreateDiagram(t *testing.T) {
 	repo := repository.NewGormDiagramRepo(db)
 	projectRepo := repository.NewGormProjectRepo(db)
 	projectService := services.NewProjectService(projectRepo)
-	service := services.NewDiagramService(repo, projectService, nil)
+	targetRepo := repository.NewGormTargetRepo(db)
+	targetService := services.NewTargetService(targetRepo)
+	service := services.NewDiagramService(repo, projectService, targetService, nil)
 	ctx := context.Background()
 
 	// Create parent project
@@ -59,7 +61,7 @@ func TestDiagramService_CreateDiagram_ParentProjectNotFound(t *testing.T) {
 	repo := repository.NewGormDiagramRepo(db)
 	projectRepo := repository.NewGormProjectRepo(db)
 	projectService := services.NewProjectService(projectRepo)
-	service := services.NewDiagramService(repo, projectService, nil)
+	service := services.NewDiagramService(repo, projectService, nil, nil)
 	ctx := context.Background()
 
 	diagram := &domain.Diagram{
@@ -77,7 +79,7 @@ func TestDiagramService_GetDiagramByID(t *testing.T) {
 	repo := repository.NewGormDiagramRepo(db)
 	projectRepo := repository.NewGormProjectRepo(db)
 	projectService := services.NewProjectService(projectRepo)
-	service := services.NewDiagramService(repo, projectService, nil)
+	service := services.NewDiagramService(repo, projectService, nil, nil)
 	ctx := context.Background()
 
 	// Retrieve non-existing
@@ -109,7 +111,7 @@ func TestDiagramService_UpdateDiagramMetadata(t *testing.T) {
 	repo := repository.NewGormDiagramRepo(db)
 	projectRepo := repository.NewGormProjectRepo(db)
 	projectService := services.NewProjectService(projectRepo)
-	service := services.NewDiagramService(repo, projectService, nil)
+	service := services.NewDiagramService(repo, projectService, nil, nil)
 	ctx := context.Background()
 
 	// Create one
@@ -123,12 +125,12 @@ func TestDiagramService_UpdateDiagramMetadata(t *testing.T) {
 
 	// Update fields - correct association
 	newName := "Updated Name"
-	updated, err := service.UpdateDiagramMetadata(ctx, diagram.ID, 1, &newName)
+	updated, err := service.UpdateDiagramMetadata(ctx, diagram.ID, 1, &newName, nil)
 	assert.NoError(t, err)
 	assert.Equal(t, "Updated Name", updated.Name)
 
 	// Update fields - incorrect association (IDOR)
-	_, err = service.UpdateDiagramMetadata(ctx, diagram.ID, 2, &newName)
+	_, err = service.UpdateDiagramMetadata(ctx, diagram.ID, 2, &newName, nil)
 	assert.ErrorIs(t, err, domain.ErrAccessDenied)
 
 	// Verify in DB
@@ -138,7 +140,7 @@ func TestDiagramService_UpdateDiagramMetadata(t *testing.T) {
 	assert.Equal(t, "Updated Name", dbDiagram.Name)
 
 	// Update non-existing
-	_, err = service.UpdateDiagramMetadata(ctx, 9999, 1, &newName)
+	_, err = service.UpdateDiagramMetadata(ctx, 9999, 1, &newName, nil)
 	assert.ErrorIs(t, err, domain.ErrNotFound)
 }
 
@@ -147,7 +149,7 @@ func TestDiagramService_DeleteDiagram(t *testing.T) {
 	repo := repository.NewGormDiagramRepo(db)
 	projectRepo := repository.NewGormProjectRepo(db)
 	projectService := services.NewProjectService(projectRepo)
-	service := services.NewDiagramService(repo, projectService, nil)
+	service := services.NewDiagramService(repo, projectService, nil, nil)
 	ctx := context.Background()
 
 	// Create one
@@ -182,7 +184,7 @@ func TestDiagramService_ListDiagrams(t *testing.T) {
 	repo := repository.NewGormDiagramRepo(db)
 	projectRepo := repository.NewGormProjectRepo(db)
 	projectService := services.NewProjectService(projectRepo)
-	service := services.NewDiagramService(repo, projectService, nil)
+	service := services.NewDiagramService(repo, projectService, nil, nil)
 	ctx := context.Background()
 
 	// List empty
@@ -233,7 +235,7 @@ func TestDiagramService_CreateDiagram_SpecialPayloads(t *testing.T) {
 	repo := repository.NewGormDiagramRepo(db)
 	projectRepo := repository.NewGormProjectRepo(db)
 	projectService := services.NewProjectService(projectRepo)
-	service := services.NewDiagramService(repo, projectService, nil)
+	service := services.NewDiagramService(repo, projectService, nil, nil)
 	ctx := context.Background()
 
 	// Create parent project
@@ -317,7 +319,7 @@ func TestDiagramService_SaveDiagramData(t *testing.T) {
 	repo := repository.NewGormDiagramRepo(db)
 	projectRepo := repository.NewGormProjectRepo(db)
 	projectService := services.NewProjectService(projectRepo)
-	service := services.NewDiagramService(repo, projectService, nil)
+	service := services.NewDiagramService(repo, projectService, nil, nil)
 	ctx := context.Background()
 
 	// Create parent project
@@ -373,12 +375,66 @@ func TestDiagramService_SaveDiagramData(t *testing.T) {
 	assert.ErrorIs(t, err, domain.ErrNotFound)
 }
 
+func TestDiagramService_TargetAssignment_And_IDOR(t *testing.T) {
+	db := setupTestDB(t)
+	repo := repository.NewGormDiagramRepo(db)
+	projectRepo := repository.NewGormProjectRepo(db)
+	projectService := services.NewProjectService(projectRepo)
+	targetRepo := repository.NewGormTargetRepo(db)
+	targetService := services.NewTargetService(targetRepo)
+	service := services.NewDiagramService(repo, projectService, targetService, nil)
+	ctx := context.Background()
+
+	// Create project
+	project := &domain.Project{Name: "Target Project"}
+	err := projectRepo.CreateProject(ctx, project)
+	assert.NoError(t, err)
+
+	// Create target
+	target, err := domain.NewTarget("Prod AWS", domain.ProviderAWS, domain.AwsAccessKeyCredentials{
+		AuthType:  domain.AuthTypeAWSAccessKey,
+		AccessKey: "AKIAKEY",
+		SecretKey: "SECRETKEY",
+		Region:    "us-east-1",
+	})
+	assert.NoError(t, err)
+	createdTarget, err := targetService.CreateTarget(ctx, target)
+	assert.NoError(t, err)
+
+	// 1. Create diagram with valid TargetID
+	diagram := &domain.Diagram{
+		Name:      "Target Bound Diagram",
+		ProjectID: project.ID,
+		TargetID:  &createdTarget.ID,
+		Status:    domain.StatusDraft,
+	}
+	createdDiagram, err := service.CreateDiagram(ctx, diagram)
+	assert.NoError(t, err)
+	assert.NotNil(t, createdDiagram.TargetID)
+	assert.Equal(t, createdTarget.ID, *createdDiagram.TargetID)
+
+	// 2. Create diagram with non-existent TargetID (fails)
+	nonExistentTargetID := uint(9999)
+	invalidDiagram := &domain.Diagram{
+		Name:      "Invalid Target Diagram",
+		ProjectID: project.ID,
+		TargetID:  &nonExistentTargetID,
+		Status:    domain.StatusDraft,
+	}
+	_, err = service.CreateDiagram(ctx, invalidDiagram)
+	assert.Error(t, err)
+
+	// 3. Update diagram with non-existent TargetID (fails)
+	_, err = service.UpdateDiagramMetadata(ctx, createdDiagram.ID, project.ID, nil, &nonExistentTargetID)
+	assert.Error(t, err)
+}
+
 func TestDiagramService_StatusLocking_ValidatingAndDeploying(t *testing.T) {
 	db := setupTestDB(t)
 	repo := repository.NewGormDiagramRepo(db)
 	projectRepo := repository.NewGormProjectRepo(db)
 	projectService := services.NewProjectService(projectRepo)
-	service := services.NewDiagramService(repo, projectService, nil)
+	service := services.NewDiagramService(repo, projectService, nil, nil)
 	ctx := context.Background()
 
 	project := &domain.Project{Name: "Project 1"}
@@ -395,7 +451,7 @@ func TestDiagramService_StatusLocking_ValidatingAndDeploying(t *testing.T) {
 
 	// Attempt to edit metadata while VALIDATING should fail
 	newName := "New Name"
-	_, err = service.UpdateDiagramMetadata(ctx, diagram.ID, project.ID, &newName)
+	_, err = service.UpdateDiagramMetadata(ctx, diagram.ID, project.ID, &newName, nil)
 	assert.ErrorIs(t, err, domain.ErrInvalidStatusTransition)
 
 	// Attempt to edit payload data while VALIDATING should fail

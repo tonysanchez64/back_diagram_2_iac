@@ -5,18 +5,21 @@ import (
 )
 
 type CreateDiagramRequest struct {
-	Name string `json:"name" binding:"required,min=3,max=50"`
+	Name     string `json:"name" binding:"required,min=3,max=50"`
+	TargetID *uint  `json:"targetId"`
 }
 
 type UpdateDiagramMetadataRequest struct {
-	Name *string `json:"name" binding:"omitempty,min=3,max=50"`
+	Name     *string `json:"name" binding:"omitempty,min=3,max=50"`
+	TargetID *uint   `json:"targetId"`
 }
 
 type DiagramResponse struct {
-	ID        uint   `json:"id"`
-	Name      string `json:"name"`
-	Status    string `json:"status"`
-	ProjectID uint   `json:"projectId"`
+	ID        uint      `json:"id"`
+	Name      string    `json:"name"`
+	Status    string    `json:"status"`
+	ProjectID uint      `json:"projectId"`
+	TargetID  *uint     `json:"targetId,omitempty"`
 	Nodes     []NodeDTO `json:"nodes,omitempty"`
 	Edges     []EdgeDTO `json:"edges,omitempty"`
 }
@@ -52,6 +55,7 @@ func ToDiagramResponse(d *domain.Diagram) DiagramResponse {
 		Name:      d.Name,
 		Status:    string(d.Status),
 		ProjectID: d.ProjectID,
+		TargetID:  d.TargetID,
 		Nodes:     nodesDTO,
 		Edges:     edgesDTO,
 	}
@@ -69,6 +73,7 @@ func (req *CreateDiagramRequest) ToModel(projectID uint) *domain.Diagram {
 	return &domain.Diagram{
 		Name:      req.Name,
 		ProjectID: projectID,
+		TargetID:  req.TargetID,
 		Status:    domain.StatusDraft,
 		Data: domain.DiagramData{
 			Nodes: nil,

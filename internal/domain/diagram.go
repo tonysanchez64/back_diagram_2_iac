@@ -13,6 +13,7 @@ type Diagram struct {
 	Name      string
 	Status    Status
 	ProjectID uint
+	TargetID  *uint
 	Data      DiagramData
 }
 
@@ -65,7 +66,7 @@ func (dd *DiagramData) ValidateIntegrity() error {
 }
 
 // UpdateMetadata updates diagram metadata while preserving domain invariants and state locks.
-func (d *Diagram) UpdateMetadata(name *string) error {
+func (d *Diagram) UpdateMetadata(name *string, targetID *uint) error {
 	if !d.CanEdit() {
 		return fmt.Errorf("%w: cannot edit diagram in status %s", ErrInvalidStatusTransition, d.Status)
 	}
@@ -75,6 +76,18 @@ func (d *Diagram) UpdateMetadata(name *string) error {
 		}
 		d.Name = *name
 	}
+	if targetID != nil {
+		d.TargetID = targetID
+	}
+	return nil
+}
+
+// AssignTarget assigns or unassigns a target from the diagram.
+func (d *Diagram) AssignTarget(targetID *uint) error {
+	if !d.CanEdit() {
+		return fmt.Errorf("%w: cannot edit diagram in status %s", ErrInvalidStatusTransition, d.Status)
+	}
+	d.TargetID = targetID
 	return nil
 }
 

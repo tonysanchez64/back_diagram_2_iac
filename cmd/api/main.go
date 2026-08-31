@@ -122,8 +122,8 @@ func initRepositories(db *gorm.DB) (*repository.GormProjectRepo, *repository.Gor
 // initServices instantiates services using repositories.
 func initServices(projectRepo services.ProjectRepository, diagramRepo services.DiagramRepository, targetRepo services.TargetRepository, diagramValidator services.DiagramValidator) (*services.ProjectService, *services.DiagramService, *services.TargetService) {
 	projectService := services.NewProjectService(projectRepo)
-	diagramService := services.NewDiagramService(diagramRepo, projectService, diagramValidator)
 	targetService := services.NewTargetService(targetRepo)
+	diagramService := services.NewDiagramService(diagramRepo, projectService, targetService, diagramValidator)
 	return projectService, diagramService, targetService
 }
 

@@ -15,7 +15,7 @@ import (
 type DiagramService interface {
 	CreateDiagram(ctx context.Context, diagram *domain.Diagram) (*domain.Diagram, error)
 	GetDiagramByID(ctx context.Context, id string, projectID uint) (*domain.Diagram, error)
-	UpdateDiagramMetadata(ctx context.Context, id uint, projectID uint, name *string) (*domain.Diagram, error)
+	UpdateDiagramMetadata(ctx context.Context, id uint, projectID uint, name *string, targetID *uint) (*domain.Diagram, error)
 	DeleteDiagram(ctx context.Context, id string, projectID uint) error
 	ListDiagramsByProjectID(ctx context.Context, projectID uint, page, limit int) ([]*domain.Diagram, int64, error)
 	SaveDiagramData(ctx context.Context, id uint, projectID uint, data *domain.DiagramData) (*domain.Diagram, error)
@@ -160,7 +160,7 @@ func (h *DiagramHandler) UpdateDiagramMetadata(c *gin.Context) {
 		return
 	}
 
-	updatedDiagram, err := h.DiagramService.UpdateDiagramMetadata(ctx, uint(diagramID), uint(projectID), updateDTO.Name)
+	updatedDiagram, err := h.DiagramService.UpdateDiagramMetadata(ctx, uint(diagramID), uint(projectID), updateDTO.Name, updateDTO.TargetID)
 	if err != nil {
 		if errors.Is(err, domain.ErrNotFound) || errors.Is(err, domain.ErrAccessDenied) {
 			h.logger.Warn("Diagram not found or access denied for update", slog.Uint64("diagram_id", diagramID), slog.Uint64("project_id", projectID), slog.String("error", err.Error()))

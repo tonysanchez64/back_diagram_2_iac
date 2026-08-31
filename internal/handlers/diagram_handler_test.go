@@ -35,12 +35,14 @@ func setupTestRouter(t *testing.T) (*gin.Engine, *gorm.DB, *domain.Project, *dom
 
 	projectRepo := repository.NewGormProjectRepo(db)
 	diagramRepo := repository.NewGormDiagramRepo(db)
+	targetRepo := repository.NewGormTargetRepo(db)
 
 	ruleProvider := static.NewStaticProvider()
 	valEngine := validator.NewValidationEngine(ruleProvider)
 
 	projectService := services.NewProjectService(projectRepo)
-	diagramService := services.NewDiagramService(diagramRepo, projectService, valEngine)
+	targetService := services.NewTargetService(targetRepo)
+	diagramService := services.NewDiagramService(diagramRepo, projectService, targetService, valEngine)
 
 	discardLogger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	diagramHandler := handlers.NewDiagramHandler(diagramService, discardLogger)

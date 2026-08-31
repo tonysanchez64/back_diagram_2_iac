@@ -9,7 +9,6 @@ import (
 	"github.com/tonysanchez64/diagram2iac/internal/database/models"
 	"github.com/tonysanchez64/diagram2iac/internal/domain"
 	"gorm.io/gorm"
-	"gorm.io/gorm/clause"
 )
 
 type GormTargetRepo struct {
@@ -27,6 +26,9 @@ func (r *GormTargetRepo) CreateTarget(ctx context.Context, target *domain.Target
 	if err := r.db.WithContext(ctx).Create(entity).Error; err != nil {
 		return fmt.Errorf("GormTargetRepo.CreateTarget - error creating target: %w", err)
 	}
+	target.ID = entity.ID
+	target.CreatedAt = entity.CreatedAt
+	target.UpdatedAt = entity.UpdatedAt
 	return nil
 }
 
@@ -41,21 +43,6 @@ func (r *GormTargetRepo) GetTargetByID(ctx context.Context, id string) (*domain.
 	target, err := toDomainTarget(&entity)
 	if err != nil {
 		return nil, fmt.Errorf("GormTargetRepo.GetTargetByID - error mapping target: %w", err)
-	}
-	return target, nil
-}
-
-func (r *GormTargetRepo) GetTargetByIDForUpdate(ctx context.Context, id string) (*domain.Target, error) {
-	var entity models.TargetModel
-	if err := r.db.WithContext(ctx).Clauses(clause.Locking{Strength: "UPDATE"}).First(&entity, id).Error; err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, fmt.Errorf("GormTargetRepo.GetTargetByIDForUpdate - %w: %s", domain.ErrNotFound, id)
-		}
-		return nil, fmt.Errorf("GormTargetRepo.GetTargetByIDForUpdate - error getting target for update: %w", err)
-	}
-	target, err := toDomainTarget(&entity)
-	if err != nil {
-		return nil, fmt.Errorf("GormTargetRepo.GetTargetByIDForUpdate - error mapping target: %w", err)
 	}
 	return target, nil
 }

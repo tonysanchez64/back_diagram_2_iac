@@ -10,7 +10,6 @@ import (
 type TargetRepository interface {
 	CreateTarget(ctx context.Context, target *domain.Target) error
 	GetTargetByID(ctx context.Context, id string) (*domain.Target, error)
-	GetTargetByIDForUpdate(ctx context.Context, id string) (*domain.Target, error)
 	UpdateTarget(ctx context.Context, target *domain.Target) error
 	DeleteTarget(ctx context.Context, id string) error
 	ListTargets(ctx context.Context, page, limit int) ([]*domain.Target, int64, error)
@@ -51,7 +50,7 @@ func (s *TargetService) GetTargetByID(ctx context.Context, id string) (*domain.T
 }
 
 func (s *TargetService) UpdateTarget(ctx context.Context, id string, name *string) (*domain.Target, error) {
-	target, err := s.targetRepo.GetTargetByIDForUpdate(ctx, id)
+	target, err := s.targetRepo.GetTargetByID(ctx, id)
 	if err != nil {
 		return nil, fmt.Errorf("TargetService.UpdateTarget - error retrieving target: %w", err)
 	}
@@ -68,7 +67,7 @@ func (s *TargetService) UpdateTarget(ctx context.Context, id string, name *strin
 }
 
 func (s *TargetService) RotateCredentials(ctx context.Context, id string, creds domain.Credentials) (*domain.Target, error) {
-	target, err := s.targetRepo.GetTargetByIDForUpdate(ctx, id)
+	target, err := s.targetRepo.GetTargetByID(ctx, id)
 	if err != nil {
 		return nil, fmt.Errorf("TargetService.RotateCredentials - error retrieving target: %w", err)
 	}

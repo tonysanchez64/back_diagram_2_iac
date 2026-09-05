@@ -29,7 +29,7 @@ func TestDiagramService_CreateDiagram(t *testing.T) {
 
 	diagram := &domain.Diagram{
 		Name:      "Test Diagram",
-		Status:    domain.StatusDraft,
+		Status:    domain.DiagramStatusDraft,
 		ProjectID: project.ID,
 		Data: domain.DiagramData{
 			Nodes: []domain.Node{
@@ -45,7 +45,7 @@ func TestDiagramService_CreateDiagram(t *testing.T) {
 	assert.NoError(t, err)
 	assert.NotZero(t, created.ID)
 	assert.Equal(t, "Test Diagram", created.Name)
-	assert.Equal(t, domain.StatusDraft, created.Status)
+	assert.Equal(t, domain.DiagramStatusDraft, created.Status)
 	assert.Len(t, created.Data.Nodes, 1)
 
 	// Verify in DB
@@ -66,7 +66,7 @@ func TestDiagramService_CreateDiagram_ParentProjectNotFound(t *testing.T) {
 
 	diagram := &domain.Diagram{
 		Name:      "Test Diagram",
-		Status:    domain.StatusDraft,
+		Status:    domain.DiagramStatusDraft,
 		ProjectID: 9999, // Non-existent ID
 	}
 
@@ -89,7 +89,7 @@ func TestDiagramService_GetDiagramByID(t *testing.T) {
 	// Create one
 	diagram := &domain.Diagram{
 		Name:      "Retrieve Diagram",
-		Status:    domain.StatusDraft,
+		Status:    domain.DiagramStatusDraft,
 		ProjectID: 1,
 	}
 	err = repo.CreateDiagram(ctx, diagram)
@@ -118,7 +118,7 @@ func TestDiagramService_UpdateDiagramMetadata(t *testing.T) {
 	diagram := &domain.Diagram{
 		Name:      "Original Name",
 		ProjectID: 1,
-		Status:    domain.StatusDraft,
+		Status:    domain.DiagramStatusDraft,
 	}
 	err := repo.CreateDiagram(ctx, diagram)
 	assert.NoError(t, err)
@@ -156,7 +156,7 @@ func TestDiagramService_DeleteDiagram(t *testing.T) {
 	diagram := &domain.Diagram{
 		Name:      "Delete Diagram",
 		ProjectID: 1,
-		Status:    domain.StatusDraft,
+		Status:    domain.DiagramStatusDraft,
 	}
 	err := repo.CreateDiagram(ctx, diagram)
 	assert.NoError(t, err)
@@ -194,10 +194,10 @@ func TestDiagramService_ListDiagrams(t *testing.T) {
 	assert.Len(t, list, 0)
 
 	// Create three under project 1, and one under project 2
-	d1 := &domain.Diagram{Name: "Diag 1", ProjectID: 1, Status: domain.StatusDraft}
-	d2 := &domain.Diagram{Name: "Diag 2", ProjectID: 1, Status: domain.StatusDraft}
-	d3 := &domain.Diagram{Name: "Diag 3", ProjectID: 1, Status: domain.StatusDraft}
-	d4 := &domain.Diagram{Name: "Diag 4", ProjectID: 2, Status: domain.StatusDraft}
+	d1 := &domain.Diagram{Name: "Diag 1", ProjectID: 1, Status: domain.DiagramStatusDraft}
+	d2 := &domain.Diagram{Name: "Diag 2", ProjectID: 1, Status: domain.DiagramStatusDraft}
+	d3 := &domain.Diagram{Name: "Diag 3", ProjectID: 1, Status: domain.DiagramStatusDraft}
+	d4 := &domain.Diagram{Name: "Diag 4", ProjectID: 2, Status: domain.DiagramStatusDraft}
 	err = repo.CreateDiagram(ctx, d1)
 	assert.NoError(t, err)
 	err = repo.CreateDiagram(ctx, d2)
@@ -246,7 +246,7 @@ func TestDiagramService_CreateDiagram_SpecialPayloads(t *testing.T) {
 	// Case 1: Complex JSON nested payload
 	diagram := &domain.Diagram{
 		Name:      "Complex Infrastructure",
-		Status:    domain.StatusDraft,
+		Status:    domain.DiagramStatusDraft,
 		ProjectID: project.ID,
 		Data: domain.DiagramData{
 			Nodes: []domain.Node{
@@ -300,7 +300,7 @@ func TestDiagramService_CreateDiagram_SpecialPayloads(t *testing.T) {
 	// Case 2: SQL Injection Attempt in Name
 	sqlInjectDiag := &domain.Diagram{
 		Name:      "'); DROP TABLE diagrams; --",
-		Status:    domain.StatusDraft,
+		Status:    domain.DiagramStatusDraft,
 		ProjectID: project.ID,
 	}
 	createdInject, err := service.CreateDiagram(ctx, sqlInjectDiag)
@@ -331,7 +331,7 @@ func TestDiagramService_SaveDiagramData(t *testing.T) {
 	diagram := &domain.Diagram{
 		Name:      "Save Data Diagram",
 		ProjectID: project.ID,
-		Status:    domain.StatusDraft,
+		Status:    domain.DiagramStatusDraft,
 	}
 	err = repo.CreateDiagram(ctx, diagram)
 	assert.NoError(t, err)
@@ -362,7 +362,7 @@ func TestDiagramService_SaveDiagramData(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error saving diagram data: %v", err)
 	}
-	assert.Equal(t, domain.StatusDraft, updated.Status)
+	assert.Equal(t, domain.DiagramStatusDraft, updated.Status)
 	assert.Len(t, updated.Data.Nodes, 2)
 	assert.Equal(t, "n1", updated.Data.Nodes[0].ID)
 
@@ -406,7 +406,7 @@ func TestDiagramService_TargetAssignment_And_IDOR(t *testing.T) {
 		Name:      "Target Bound Diagram",
 		ProjectID: project.ID,
 		TargetID:  &createdTarget.ID,
-		Status:    domain.StatusDraft,
+		Status:    domain.DiagramStatusDraft,
 	}
 	createdDiagram, err := service.CreateDiagram(ctx, diagram)
 	assert.NoError(t, err)
@@ -419,7 +419,7 @@ func TestDiagramService_TargetAssignment_And_IDOR(t *testing.T) {
 		Name:      "Invalid Target Diagram",
 		ProjectID: project.ID,
 		TargetID:  &nonExistentTargetID,
-		Status:    domain.StatusDraft,
+		Status:    domain.DiagramStatusDraft,
 	}
 	_, err = service.CreateDiagram(ctx, invalidDiagram)
 	assert.Error(t, err)
@@ -444,7 +444,7 @@ func TestDiagramService_StatusLocking_ValidatingAndDeploying(t *testing.T) {
 	diagram := &domain.Diagram{
 		Name:      "Locked Diagram",
 		ProjectID: project.ID,
-		Status:    domain.StatusValidating,
+		Status:    domain.DiagramStatusValidating,
 	}
 	err = repo.CreateDiagram(ctx, diagram)
 	assert.NoError(t, err)

@@ -8,13 +8,13 @@ import (
 // DiagramModel is the GORM persistence entity for Diagrams.
 type DiagramModel struct {
 	gorm.Model
-	Name      string             `gorm:"type:varchar(255);not null"`
-	Status    domain.Status      `gorm:"type:varchar(255);not null"`
-	ProjectID uint               `gorm:"not null"`
-	Project   ProjectModel       `gorm:"foreignKey:ProjectID;references:ID"`
+	Name      string             `gorm:"column:name;type:varchar(255);not null"`
+	Status    domain.DiagramStatus `gorm:"column:status;type:varchar(255);not null"`
+	ProjectID uint              `gorm:"column:project_id"`
+	Project   *ProjectModel      `gorm:"foreignKey:ProjectID;references:ID"`
 	TargetID  *uint              `gorm:"column:target_id"`
 	Target    *TargetModel       `gorm:"foreignKey:TargetID;references:ID"`
-	Data      domain.DiagramData `gorm:"type:jsonb;serializer:json"`
+	Data      domain.DiagramData `gorm:"column:data;type:jsonb;serializer:json"`
 }
 
 // TableName specifies the table name for DiagramModel.

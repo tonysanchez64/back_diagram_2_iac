@@ -11,7 +11,7 @@ type Diagram struct {
 	UpdatedAt time.Time
 	DeletedAt *time.Time
 	Name      string
-	Status    Status
+	Status    DiagramStatus
 	ProjectID uint
 	TargetID  *uint
 	Data      DiagramData
@@ -39,7 +39,7 @@ type Position struct {
 	Y float64
 }
 
-func NewDiagram(name string, status Status, data DiagramData) *Diagram {
+func NewDiagram(name string, status DiagramStatus, data DiagramData) *Diagram {
 	return &Diagram{
 		Name:   name,
 		Status: status,
@@ -99,7 +99,7 @@ func (d *Diagram) UpdateData(data *DiagramData) error {
 	if err := data.ValidateIntegrity(); err != nil {
 		return err
 	}
-	if err := d.TransitionTo(StatusDraft); err != nil {
+	if err := d.TransitionTo(DiagramStatusDraft); err != nil {
 		return err
 	}
 	d.Data = *data

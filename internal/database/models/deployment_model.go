@@ -1,0 +1,22 @@
+package models
+
+import (
+	"github.com/tonysanchez64/diagram2iac/internal/domain"
+	"gorm.io/gorm"
+)
+
+type DeploymentModel struct {
+	gorm.Model
+	DiagramID    uint             `gorm:"column:diagram_id;not null"`
+	Diagram      *DiagramModel      `gorm:"foreignKey:DiagramID;references:ID"`
+	TargetID     uint             `gorm:"column:target_id;not null"`
+	Target       *TargetModel       `gorm:"foreignKey:TargetID;references:ID"`
+	Status       domain.DeploymentStatus `gorm:"column:status;type:varchar(255);not null"`
+	StatusReason string             `gorm:"column:status_reason;type:text"`
+}
+
+// TableName specifies the table name for DiagramModel.
+func (d DeploymentModel) TableName() string {
+	return "deployments"
+}
+

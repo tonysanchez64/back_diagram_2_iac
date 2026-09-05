@@ -30,7 +30,7 @@ func setupTestRouter(t *testing.T) (*gin.Engine, *gorm.DB, *domain.Project, *dom
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	assert.NoError(t, err)
 
-	err = db.AutoMigrate(&models.ProjectModel{}, &models.DiagramModel{}, &models.TargetModel{})
+	err = db.AutoMigrate(&models.ProjectModel{}, &models.DiagramModel{}, &models.TargetModel{}, &models.DeploymentModel{})
 	assert.NoError(t, err)
 
 	projectRepo := repository.NewGormProjectRepo(db)
@@ -54,7 +54,7 @@ func setupTestRouter(t *testing.T) (*gin.Engine, *gorm.DB, *domain.Project, *dom
 	err = projectRepo.CreateProject(ctx, project)
 	assert.NoError(t, err)
 
-	diagram := domain.NewDiagram("Test Diagram", domain.StatusDraft, domain.DiagramData{})
+	diagram := domain.NewDiagram("Test Diagram", domain.DiagramStatusDraft, domain.DiagramData{})
 	diagram.ProjectID = project.ID
 	err = diagramRepo.CreateDiagram(ctx, diagram)
 	assert.NoError(t, err)
@@ -119,7 +119,7 @@ func TestValidateDiagramData_Success_ValidDiagram(t *testing.T) {
 	var updatedDiagram models.DiagramModel
 	err = db.First(&updatedDiagram, diagram.ID).Error
 	assert.NoError(t, err)
-	assert.Equal(t, domain.StatusValidated, updatedDiagram.Status)
+	assert.Equal(t, domain.DiagramStatusValidated, updatedDiagram.Status)
 }
 
 func TestValidateDiagramData_Success_InvalidDiagram(t *testing.T) {
@@ -161,7 +161,7 @@ func TestValidateDiagramData_Success_InvalidDiagram(t *testing.T) {
 	var updatedDiagram models.DiagramModel
 	err = db.First(&updatedDiagram, diagram.ID).Error
 	assert.NoError(t, err)
-	assert.Equal(t, domain.StatusFailed, updatedDiagram.Status)
+	assert.Equal(t, domain.DiagramStatusFailed, updatedDiagram.Status)
 }
 
 func TestValidateDiagramData_BadRequest_InvalidJSON(t *testing.T) {

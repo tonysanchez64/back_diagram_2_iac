@@ -2,27 +2,27 @@ package domain
 
 import "fmt"
 
-type Status string
+type DiagramStatus string
 
 const (
-	StatusDraft      Status = "DRAFT"
-	StatusValidating Status = "VALIDATING"
-	StatusValidated  Status = "VALIDATED"
-	StatusDeploying  Status = "DEPLOYING"
-	StatusDeployed   Status = "DEPLOYED"
-	StatusFailed     Status = "FAILED"
+	DiagramStatusDraft      DiagramStatus = "DRAFT"
+	DiagramStatusValidating DiagramStatus = "VALIDATING"
+	DiagramStatusValidated  DiagramStatus = "VALIDATED"
+	DiagramStatusDeploying  DiagramStatus = "DEPLOYING"
+	DiagramStatusDeployed   DiagramStatus = "DEPLOYED"
+	DiagramStatusFailed     DiagramStatus = "FAILED"
 )
 
-var validTransitions = map[Status][]Status{
-	StatusDraft:      {StatusValidating},
-	StatusValidating: {StatusValidated, StatusFailed},
-	StatusValidated:  {StatusDeploying, StatusDraft},
-	StatusDeploying:  {StatusDeployed, StatusFailed},
-	StatusFailed:     {StatusDraft, StatusDeploying},
-	StatusDeployed:   {StatusDraft},
+var validTransitions = map[DiagramStatus][]DiagramStatus{
+	DiagramStatusDraft:      {DiagramStatusValidating},
+	DiagramStatusValidating: {DiagramStatusValidated, DiagramStatusFailed},
+	DiagramStatusValidated:  {DiagramStatusDeploying, DiagramStatusDraft},
+	DiagramStatusDeploying:  {DiagramStatusDeployed, DiagramStatusFailed},
+	DiagramStatusFailed:     {DiagramStatusDraft, DiagramStatusDeploying},
+	DiagramStatusDeployed:   {DiagramStatusDraft},
 }
 
-func IsValidTransition(current, next Status) bool {
+func IsValidTransition(current, next DiagramStatus) bool {
 	allowed, exists := validTransitions[current]
 	if !exists {
 		return false
@@ -36,7 +36,7 @@ func IsValidTransition(current, next Status) bool {
 }
 
 // TransitionTo validates and performs a state transition for a Diagram.
-func (d *Diagram) TransitionTo(next Status) error {
+func (d *Diagram) TransitionTo(next DiagramStatus) error {
 	if d.Status == next {
 		return nil
 	}
@@ -49,10 +49,10 @@ func (d *Diagram) TransitionTo(next Status) error {
 
 // CanEdit returns true if the diagram's metadata or data can be updated.
 func (d *Diagram) CanEdit() bool {
-	return d.Status != StatusValidating && d.Status != StatusDeploying
+	return d.Status != DiagramStatusValidating && d.Status != DiagramStatusDeploying
 }
 
 // CanDelete returns true if the diagram can be safely deleted.
 func (d *Diagram) CanDelete() bool {
-	return d.Status != StatusValidating && d.Status != StatusDeploying
+	return d.Status != DiagramStatusValidating && d.Status != DiagramStatusDeploying
 }

@@ -30,7 +30,7 @@ func setupTestDB(t *testing.T) *gorm.DB {
 	})
 	assert.NoError(t, err)
 
-	err = db.AutoMigrate(&models.ProjectModel{}, &models.DiagramModel{}, &models.TargetModel{})
+	err = db.AutoMigrate(&models.ProjectModel{}, &models.DiagramModel{}, &models.TargetModel{}, &models.DeploymentModel{})
 	assert.NoError(t, err)
 
 	return db
@@ -141,8 +141,8 @@ func TestProjectService_DeleteProject(t *testing.T) {
 	assert.NoError(t, err)
 
 	// Create associated diagrams
-	d1 := &domain.Diagram{Name: "Diag 1", ProjectID: project.ID, Status: domain.StatusDraft}
-	d2 := &domain.Diagram{Name: "Diag 2", ProjectID: project.ID, Status: domain.StatusDraft}
+	d1 := &domain.Diagram{Name: "Diag 1", ProjectID: project.ID, Status: domain.DiagramStatusDraft}
+	d2 := &domain.Diagram{Name: "Diag 2", ProjectID: project.ID, Status: domain.DiagramStatusDraft}
 	err = diagramRepo.CreateDiagram(ctx, d1)
 	assert.NoError(t, err)
 	err = diagramRepo.CreateDiagram(ctx, d2)

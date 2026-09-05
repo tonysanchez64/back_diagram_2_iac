@@ -29,7 +29,7 @@ func setupProjectTestRouter(t *testing.T) (*gin.Engine, *gorm.DB, *repository.Go
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	assert.NoError(t, err)
 
-	err = db.AutoMigrate(&models.ProjectModel{}, &models.DiagramModel{}, &models.TargetModel{})
+	err = db.AutoMigrate(&models.ProjectModel{}, &models.DiagramModel{}, &models.TargetModel{}, &models.DeploymentModel{})
 	assert.NoError(t, err)
 
 	projectRepo := repository.NewGormProjectRepo(db)

@@ -74,7 +74,7 @@ func (req *CreateDiagramRequest) ToModel(projectID uint) *domain.Diagram {
 		Name:      req.Name,
 		ProjectID: projectID,
 		TargetID:  req.TargetID,
-		Status:    domain.StatusDraft,
+		Status:    domain.DiagramStatusDraft,
 		Data: domain.DiagramData{
 			Nodes: nil,
 			Edges: nil,

@@ -14,4 +14,7 @@ var (
 
 	// ErrInvalidStatusTransition is returned when an illegal status transition is attempted.
 	ErrInvalidStatusTransition = errors.New("invalid status transition")
+
+	// ErrProviderNotSupported is returned when a provider is not supported.
+	ErrProviderNotSupported = errors.New("provider not supported")
 )

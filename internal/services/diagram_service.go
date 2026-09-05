@@ -146,7 +146,7 @@ func (s *DiagramService) ValidateDiagramData(ctx context.Context, id uint, proje
 	}
 
 	// 1. Transition to VALIDATING and immediately persist to DB to lock concurrent requests
-	if err := existing.TransitionTo(domain.StatusValidating); err != nil {
+	if err := existing.TransitionTo(domain.DiagramStatusValidating); err != nil {
 		return nil, fmt.Errorf("DiagramService.ValidateDiagramData - %w: %v", domain.ErrInvalidStatusTransition, err)
 	}
 	if err := s.diagramRepo.UpdateDiagram(ctx, existing); err != nil {
@@ -158,11 +158,11 @@ func (s *DiagramService) ValidateDiagramData(ctx context.Context, id uint, proje
 	
 	// 3. Transition to final status (VALIDATED or FAILED) and persist
 	if validationResult.Valid {
-		if err := existing.TransitionTo(domain.StatusValidated); err != nil {
+		if err := existing.TransitionTo(domain.DiagramStatusValidated); err != nil {
 			return nil, fmt.Errorf("DiagramService.ValidateDiagramData - %w: %v", domain.ErrInvalidStatusTransition, err)
 		}
 	} else {
-		if err := existing.TransitionTo(domain.StatusFailed); err != nil {
+		if err := existing.TransitionTo(domain.DiagramStatusFailed); err != nil {
 			return nil, fmt.Errorf("DiagramService.ValidateDiagramData - %w: %v", domain.ErrInvalidStatusTransition, err)
 		}
 	}

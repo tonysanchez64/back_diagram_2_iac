@@ -29,6 +29,10 @@ func NewDeployment(diagramID, targetID uint) *Deployment {
 	}
 }
 
+func (d *Deployment) SetStatusReason(statusReason string) {
+	d.StatusReason = statusReason
+}
+
 func (d *Deployment) SetProviderID(providerID string) {
 	d.ProviderID = providerID
 }

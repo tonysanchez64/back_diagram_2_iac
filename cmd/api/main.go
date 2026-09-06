@@ -18,7 +18,7 @@ import (
 	"github.com/tonysanchez64/diagram2iac/internal/crypto"
 	"github.com/tonysanchez64/diagram2iac/internal/database"
 	"github.com/tonysanchez64/diagram2iac/internal/deployer"
-	"github.com/tonysanchez64/diagram2iac/internal/deployer/aws"
+	"github.com/tonysanchez64/diagram2iac/internal/deployer/aws/cfn"
 	"github.com/tonysanchez64/diagram2iac/internal/engine/validator"
 	"github.com/tonysanchez64/diagram2iac/internal/engine/validator/provider/static"
 	"github.com/tonysanchez64/diagram2iac/internal/handlers"
@@ -57,7 +57,7 @@ func main() {
 	validator := validator.NewValidationEngine(ruleProvider)
 
 	// Initialize Deployer Router
-	awsDeployer := aws.NewAwsCfnDeployer()
+	awsDeployer := cfn.NewCfnDeployer()
 	deployerRouter := deployer.NewDeployerRouter(awsDeployer)
 
 	// Initialize Services

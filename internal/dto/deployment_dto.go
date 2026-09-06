@@ -25,7 +25,6 @@ type DeploymentResponse struct {
 	Status       string `json:"status"`
 	StatusReason string `json:"status_reason"`
 	CreatedAt    string `json:"created_at"`
-	UpdatedAt    string `json:"updated_at"`
 	Links        DeploymentLinks `json:"_links"`
 }
 
@@ -49,7 +48,6 @@ func ToDeploymentResponse(deployment *domain.Deployment, projectID uint) *Deploy
 		Status:       string(deployment.Status),
 		StatusReason: deployment.StatusReason,
 		CreatedAt:    deployment.CreatedAt.Format(time.RFC3339),
-		UpdatedAt:    deployment.UpdatedAt.Format(time.RFC3339),
 		Links:        links,
 	}
 }

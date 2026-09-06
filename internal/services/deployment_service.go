@@ -19,7 +19,7 @@ type DeploymentRepository interface {
 
 type Deployer interface {
 	Deploy(ctx context.Context, diagram *domain.Diagram, target *domain.Target) (string, error)
-	Status(ctx context.Context, ProviderID string, target *domain.Target) (domain.DeploymentStatus, error)
+	Status(ctx context.Context, ProviderID string, target *domain.Target) (domain.DeploymentStatus, string, error)
 	Destroy(ctx context.Context, ProviderID string, diagram *domain.Diagram, target *domain.Target) error
 	Logs(ctx context.Context, ProviderID string, target *domain.Target) ([]domain.LogEntry, error)
 	Cancel(ctx context.Context, ProviderID string, target *domain.Target) error
@@ -89,6 +89,7 @@ func (s *DeploymentService) Cancel(ctx context.Context, deploymentID, projectID,
 	if err != nil {
 		return fmt.Errorf("DeploymentService.Cancel - error updating status: %w", err)
 	}
+
 	return nil
 }
 
@@ -98,7 +99,7 @@ func (s *DeploymentService) SyncStatus(ctx context.Context, deploymentID, projec
 		return nil, fmt.Errorf("DeploymentService.SyncStatus - error getting deployment: %w", err)
 	}
 	
-	if dep.Status == domain.DeploymentStatusSuccess || dep.Status == domain.DeploymentStatusFailed || dep.Status == domain.DeploymentStatusCancelled {
+	if dep.Status == domain.DeploymentStatusSuccess || dep.Status == domain.DeploymentStatusFailed {
 		return dep, nil
 	}
 
@@ -112,20 +113,22 @@ func (s *DeploymentService) SyncStatus(ctx context.Context, deploymentID, projec
 		return nil, fmt.Errorf("DeploymentService.SyncStatus - error getting deployer: %w", err)
 	}
 
-	providerStatus, err := deployer.Status(ctx, dep.ProviderID, target)
+	providerStatus, providerReason, err := deployer.Status(ctx, dep.ProviderID, target)
 	if err != nil {
 		return nil, fmt.Errorf("DeploymentService.SyncStatus - error getting status: %w", err)
 	}
 
-	if providerStatus != dep.Status {
-		if err = dep.TransitionTo(providerStatus); err != nil {
-			return nil, fmt.Errorf("DeploymentService.SyncStatus - error transitioning status: %w", err)
+	if dep.Status != providerStatus || dep.StatusReason != providerReason {
+		if dep.Status != providerStatus {
+			if err = dep.TransitionTo(providerStatus); err != nil {
+				return nil, fmt.Errorf("DeploymentService.SyncStatus - error transitioning status: %w", err)
+			}
 		}
-		if err = s.deploymentRepo.UpdateStatus(ctx, deploymentID, dep.Status, ""); err != nil {
+		if err = s.deploymentRepo.UpdateStatus(ctx, deploymentID, dep.Status, providerReason); err != nil {
 			return nil, fmt.Errorf("DeploymentService.SyncStatus - error updating status: %w", err)
 		}
 	}
-
+	dep.SetStatusReason(providerReason)
 	return dep, nil
 }
 
@@ -215,31 +218,31 @@ func (s *DeploymentService) ListByDiagramID(ctx context.Context, projectID, diag
 func (s *DeploymentService) executeDeploymentProcess(ctx context.Context, deploymentID, projectID uint) {
     dep, err := s.deploymentRepo.GetByID(ctx, deploymentID)
     if err != nil {
-        s.failDeployment(ctx, deploymentID, fmt.Errorf("DeploymentService.Deploy - error getting deployment: %w", err).Error())
+        s.failDeployment(ctx, deploymentID, "Deployment configuration not found")
 		return
     }
 
     diagram, err := s.diagramService.GetByID(ctx, dep.DiagramID, projectID)
 	if err != nil {
-		s.failDeployment(ctx, deploymentID, fmt.Errorf("DeploymentService.Deploy - error getting diagram: %w", err).Error())
+		s.failDeployment(ctx, deploymentID, "Error getting diagram")
 		return
 	}
 
 	target, err := s.targetService.GetByID(ctx, dep.TargetID)
 	if err != nil {
-		s.failDeployment(ctx, deploymentID, fmt.Errorf("DeploymentService.Deploy - error getting target: %w", err).Error())
+		s.failDeployment(ctx, deploymentID, "Target configuration not found")
 		return
 	}
 
     deployer, err := s.deployerFactory.GetDeployer(target.Provider)
     if err != nil {
-        s.failDeployment(ctx, deploymentID, fmt.Errorf("DeploymentService.Deploy - error getting deployer: %w", err).Error())
+        s.failDeployment(ctx, deploymentID, "Infrastructure provider is not supported")
 		return
     }
 
     providerID, err := deployer.Deploy(ctx, diagram, target)
     if err != nil {
-        s.failDeployment(ctx, deploymentID, fmt.Errorf("DeploymentService.Deploy - error deploying: %w", err).Error())
+        s.failDeployment(ctx, deploymentID, "Error deploying infrastructure")
 		return
     }
 
@@ -256,25 +259,25 @@ func (s *DeploymentService) executeDeploymentProcess(ctx context.Context, deploy
 func (s *DeploymentService) executeDestroyProcess(ctx context.Context, dep *domain.Deployment, projectID uint) {
 	diagram, err := s.diagramService.GetByID(ctx, dep.DiagramID, projectID)
 	if err != nil {
-		s.failDeployment(ctx, dep.ID, fmt.Errorf("DeploymentService.Destroy - error getting diagram: %w", err).Error())
+		s.failDeployment(ctx, dep.ID, "Error getting diagram")
 		return
 	}
 
 	target, err := s.targetService.GetByID(ctx, dep.TargetID)
 	if err != nil {
-		s.failDeployment(ctx, dep.ID, fmt.Errorf("DeploymentService.Destroy - error getting target: %w", err).Error())
+		s.failDeployment(ctx, dep.ID, "Error getting target")
 		return
 	}
 
     deployer, err := s.deployerFactory.GetDeployer(target.Provider)
     if err != nil {
-        s.failDeployment(ctx, dep.ID, fmt.Errorf("DeploymentService.Destroy - error getting deployer: %w", err).Error())
+        s.failDeployment(ctx, dep.ID, "Infrastructure provider is not supported")
 		return
     }
 
     err = deployer.Destroy(ctx, dep.ProviderID, diagram, target)
     if err != nil {
-        s.failDeployment(ctx, dep.ID, fmt.Errorf("DeploymentService.Destroy - error destroying: %w", err).Error())
+        s.failDeployment(ctx, dep.ID, "Error destroying infrastructure")
 		return
     }
 

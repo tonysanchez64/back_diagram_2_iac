@@ -17,4 +17,7 @@ var (
 
 	// ErrProviderNotSupported is returned when a provider is not supported.
 	ErrProviderNotSupported = errors.New("provider not supported")
+
+	// ErrInvalidCredentials is returned when credentials are not valid.
+	ErrInvalidCredentials = errors.New("invalid credentials")
 )

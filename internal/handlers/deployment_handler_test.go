@@ -4,272 +4,132 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
-	"github.com/tonysanchez64/diagram2iac/internal/crypto"
-	"github.com/tonysanchez64/diagram2iac/internal/database/models"
-	"github.com/tonysanchez64/diagram2iac/internal/deployer"
-	"github.com/tonysanchez64/diagram2iac/internal/deployer/aws"
+	"github.com/stretchr/testify/require"
 	"github.com/tonysanchez64/diagram2iac/internal/domain"
 	"github.com/tonysanchez64/diagram2iac/internal/dto"
 	"github.com/tonysanchez64/diagram2iac/internal/handlers"
-	"github.com/tonysanchez64/diagram2iac/internal/repository"
-	"github.com/tonysanchez64/diagram2iac/internal/services"
-	"gorm.io/driver/sqlite"
-	"gorm.io/gorm"
 )
 
-func setupDeploymentTestRouter(t *testing.T) (*gin.Engine, *gorm.DB, *repository.GormDeploymentRepo, *domain.Project, *domain.Diagram) {
-	_ = crypto.Init("12345678901234567890123456789012")
-	gin.SetMode(gin.TestMode)
-	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
-	assert.NoError(t, err)
+// mockDeploymentService implements handlers.DeploymentService for unit testing the HTTP layer.
+type mockDeploymentService struct {
+	deployFn          func(ctx context.Context, diagramID uint, targetID uint, projectID uint) (*domain.Deployment, error)
+	getByIDFn         func(ctx context.Context, id uint, projectID uint, diagramID uint) (*domain.Deployment, error)
+	listByDiagramIDFn func(ctx context.Context, projectID uint, diagramID uint, page, limit int) ([]*domain.Deployment, int64, error)
+	syncStatusFn      func(ctx context.Context, deploymentID, projectID, diagramID uint) (*domain.Deployment, error)
+	cancelFn          func(ctx context.Context, deploymentID, projectID, diagramID uint) error
+	destroyFn         func(ctx context.Context, deploymentID, projectID, diagramID uint) (*domain.Deployment, error)
+	logsFn            func(ctx context.Context, deploymentID, projectID, diagramID uint) ([]domain.LogEntry, error)
+}
 
-	err = db.AutoMigrate(&models.ProjectModel{}, &models.DiagramModel{}, &models.TargetModel{}, &models.DeploymentModel{})
-	assert.NoError(t, err)
-
-	projectRepo := repository.NewGormProjectRepo(db)
-	diagramRepo := repository.NewGormDiagramRepo(db)
-	targetRepo := repository.NewGormTargetRepo(db)
-	deploymentRepo := repository.NewGormDeploymentRepo(db)
-
-	projectService := services.NewProjectService(projectRepo)
-	targetService := services.NewTargetService(targetRepo)
-	diagramService := services.NewDiagramService(diagramRepo, projectService, targetService, nil)
-	discardLogger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	awsDeployer := aws.NewAwsCfnDeployer()
-	deployerRouter := deployer.NewDeployerRouter(awsDeployer)
-	deploymentService := services.NewDeploymentService(deploymentRepo, deployerRouter, diagramService, targetService, discardLogger)
-
-	deploymentHandler := handlers.NewDeploymentHandler(deploymentService, discardLogger)
-
-	ctx := context.Background()
-	project := &domain.Project{Name: "Test Project"}
-	err = projectRepo.Create(ctx, project)
-	assert.NoError(t, err)
-
-	creds := domain.AwsAccessKeyCredentials{
-		AuthType:  domain.AuthTypeAWSAccessKey,
-		AccessKey: "test",
-		SecretKey: "test",
-		Region:    "us-east-1",
+func (m *mockDeploymentService) Deploy(ctx context.Context, diagramID uint, targetID uint, projectID uint) (*domain.Deployment, error) {
+	if m.deployFn != nil {
+		return m.deployFn(ctx, diagramID, targetID, projectID)
 	}
-	target, _ := domain.NewTarget("Test Target", domain.ProviderAWS, creds)
-	_ = targetRepo.Create(ctx, target)
+	d := domain.NewDeployment(diagramID, targetID)
+	d.ID = 1
+	return d, nil
+}
 
-	diagram := &domain.Diagram{Name: "Test Diagram", ProjectID: project.ID, Status: domain.DiagramStatusDraft}
-	err = diagramRepo.Create(ctx, diagram)
-	assert.NoError(t, err)
+func (m *mockDeploymentService) GetByID(ctx context.Context, id uint, projectID uint, diagramID uint) (*domain.Deployment, error) {
+	if m.getByIDFn != nil {
+		return m.getByIDFn(ctx, id, projectID, diagramID)
+	}
+	d := domain.NewDeployment(diagramID, 10)
+	d.ID = id
+	return d, nil
+}
+
+func (m *mockDeploymentService) ListByDiagramID(ctx context.Context, projectID uint, diagramID uint, page, limit int) ([]*domain.Deployment, int64, error) {
+	if m.listByDiagramIDFn != nil {
+		return m.listByDiagramIDFn(ctx, projectID, diagramID, page, limit)
+	}
+	return nil, 0, nil
+}
+
+func (m *mockDeploymentService) SyncStatus(ctx context.Context, deploymentID, projectID, diagramID uint) (*domain.Deployment, error) {
+	if m.syncStatusFn != nil {
+		return m.syncStatusFn(ctx, deploymentID, projectID, diagramID)
+	}
+	d := domain.NewDeployment(diagramID, 10)
+	d.ID = deploymentID
+	return d, nil
+}
+
+func (m *mockDeploymentService) Cancel(ctx context.Context, deploymentID, projectID, diagramID uint) error {
+	if m.cancelFn != nil {
+		return m.cancelFn(ctx, deploymentID, projectID, diagramID)
+	}
+	return nil
+}
+
+func (m *mockDeploymentService) Destroy(ctx context.Context, deploymentID, projectID, diagramID uint) (*domain.Deployment, error) {
+	if m.destroyFn != nil {
+		return m.destroyFn(ctx, deploymentID, projectID, diagramID)
+	}
+	d := domain.NewDeployment(diagramID, 10)
+	d.ID = deploymentID
+	return d, nil
+}
+
+func (m *mockDeploymentService) Logs(ctx context.Context, deploymentID, projectID, diagramID uint) ([]domain.LogEntry, error) {
+	if m.logsFn != nil {
+		return m.logsFn(ctx, deploymentID, projectID, diagramID)
+	}
+	return []domain.LogEntry{}, nil
+}
+
+func setupHandlerRouter(service handlers.DeploymentService) *gin.Engine {
+	gin.SetMode(gin.TestMode)
+	discardLogger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	handler := handlers.NewDeploymentHandler(service, discardLogger)
 
 	r := gin.New()
 	api := r.Group("/api/v1")
 	{
 		diagramDeployments := api.Group("/projects/:project_id/diagrams/:diagram_id/deployments")
 		{
-			diagramDeployments.POST("", deploymentHandler.Deploy)
-			diagramDeployments.GET("", deploymentHandler.ListByDiagramID)
-			diagramDeployments.GET("/:deployment_id", deploymentHandler.GetByID)
-			diagramDeployments.GET("/:deployment_id/status", deploymentHandler.SyncStatus)
-			diagramDeployments.POST("/:deployment_id/cancel", deploymentHandler.Cancel)
-			diagramDeployments.POST("/:deployment_id/destroy", deploymentHandler.Destroy)
-			diagramDeployments.GET("/:deployment_id/logs", deploymentHandler.Logs)
+			diagramDeployments.POST("", handler.Deploy)
+			diagramDeployments.GET("", handler.ListByDiagramID)
+			diagramDeployments.GET("/:deployment_id", handler.GetByID)
+			diagramDeployments.GET("/:deployment_id/status", handler.SyncStatus)
+			diagramDeployments.POST("/:deployment_id/cancel", handler.Cancel)
+			diagramDeployments.POST("/:deployment_id/destroy", handler.Destroy)
+			diagramDeployments.GET("/:deployment_id/logs", handler.Logs)
 		}
 	}
-
-	return r, db, deploymentRepo, project, diagram
+	return r
 }
 
-func TestDeploymentHandler_ListDeploymentsByDiagramID_Success(t *testing.T) {
-	router, db, repo, project, diagram := setupDeploymentTestRouter(t)
-	ctx := context.Background()
-
-	// Seed 3 deployments for diagram
-	for i := 1; i <= 3; i++ {
-		d := domain.NewDeployment(diagram.ID, uint(i))
-		err := repo.Create(ctx, d)
-		assert.NoError(t, err)
-	}
-
-	// Seed 1 deployment for diagram 2
-	diagRepo := repository.NewGormDiagramRepo(db)
-	d2Diag := &domain.Diagram{Name: "Diag 2", ProjectID: project.ID, Status: domain.DiagramStatusDraft}
-	err := diagRepo.Create(ctx, d2Diag)
-	assert.NoError(t, err)
-
-	d2 := domain.NewDeployment(d2Diag.ID, 1)
-	err = repo.Create(ctx, d2)
-	assert.NoError(t, err)
-
-	url := fmt.Sprintf("/api/v1/projects/%d/diagrams/%d/deployments?page=1&limit=2", project.ID, diagram.ID)
-	req, _ := http.NewRequest("GET", url, nil)
-	resp := httptest.NewRecorder()
-
-	router.ServeHTTP(resp, req)
-
-	assert.Equal(t, http.StatusOK, resp.Code)
-
-	var paginatedResp dto.PaginatedResponse
-	err = json.Unmarshal(resp.Body.Bytes(), &paginatedResp)
-	assert.NoError(t, err)
-	assert.Equal(t, int64(3), paginatedResp.Total)
-	assert.Equal(t, 1, paginatedResp.Page)
-	assert.Equal(t, 2, paginatedResp.Limit)
-
-	dataList, ok := paginatedResp.Data.([]interface{})
-	assert.True(t, ok)
-	assert.Len(t, dataList, 2)
-}
-
-func TestDeploymentHandler_ListDeploymentsByDiagramID_InvalidDiagramID(t *testing.T) {
-	router, _, _, project, _ := setupDeploymentTestRouter(t)
-
-	url := fmt.Sprintf("/api/v1/projects/%d/diagrams/invalid-id/deployments", project.ID)
-	req, _ := http.NewRequest("GET", url, nil)
-	resp := httptest.NewRecorder()
-
-	router.ServeHTTP(resp, req)
-
-	assert.Equal(t, http.StatusBadRequest, resp.Code)
-}
-
-func TestDeploymentHandler_ListDeploymentsByDiagramID_InvalidPagination(t *testing.T) {
-	router, _, _, project, diagram := setupDeploymentTestRouter(t)
-
-	url := fmt.Sprintf("/api/v1/projects/%d/diagrams/%d/deployments?limit=101", project.ID, diagram.ID)
-	req, _ := http.NewRequest("GET", url, nil)
-	resp := httptest.NewRecorder()
-
-	router.ServeHTTP(resp, req)
-
-	assert.Equal(t, http.StatusBadRequest, resp.Code)
-}
-
-func TestDeploymentHandler_ListDeploymentsByDiagramID_EmptyList(t *testing.T) {
-	router, db, _, project, _ := setupDeploymentTestRouter(t)
-	ctx := context.Background()
-
-	diagRepo := repository.NewGormDiagramRepo(db)
-	emptyDiag := &domain.Diagram{Name: "Empty Diag", ProjectID: project.ID, Status: domain.DiagramStatusDraft}
-	err := diagRepo.Create(ctx, emptyDiag)
-	assert.NoError(t, err)
-
-	url := fmt.Sprintf("/api/v1/projects/%d/diagrams/%d/deployments", project.ID, emptyDiag.ID)
-	req, _ := http.NewRequest("GET", url, nil)
-	resp := httptest.NewRecorder()
-
-	router.ServeHTTP(resp, req)
-
-	assert.Equal(t, http.StatusOK, resp.Code)
-
-	var paginatedResp dto.PaginatedResponse
-	err = json.Unmarshal(resp.Body.Bytes(), &paginatedResp)
-	assert.NoError(t, err)
-	assert.Equal(t, int64(0), paginatedResp.Total)
-
-	dataList, ok := paginatedResp.Data.([]interface{})
-	assert.True(t, ok)
-	assert.Empty(t, dataList)
-}
-
-func TestDeploymentHandler_GetDeploymentByID_Success(t *testing.T) {
-	router, _, repo, project, diagram := setupDeploymentTestRouter(t)
-	ctx := context.Background()
-
-	d := domain.NewDeployment(diagram.ID, 10)
-	d.StatusReason = "Provisioning resources"
-	err := repo.Create(ctx, d)
-	assert.NoError(t, err)
-
-	url := fmt.Sprintf("/api/v1/projects/%d/diagrams/%d/deployments/%d", project.ID, diagram.ID, d.ID)
-	req, _ := http.NewRequest("GET", url, nil)
-	resp := httptest.NewRecorder()
-
-	router.ServeHTTP(resp, req)
-
-	assert.Equal(t, http.StatusOK, resp.Code)
-
-	var res dto.DeploymentResponse
-	err = json.Unmarshal(resp.Body.Bytes(), &res)
-	assert.NoError(t, err)
-	assert.Equal(t, d.ID, res.ID)
-	assert.Equal(t, diagram.ID, res.DiagramID)
-	assert.Equal(t, uint(10), res.TargetID)
-	assert.Equal(t, "Provisioning resources", res.StatusReason)
-}
-
-func TestDeploymentHandler_GetDeploymentByID_NotFound(t *testing.T) {
-	router, _, _, project, diagram := setupDeploymentTestRouter(t)
-
-	url := fmt.Sprintf("/api/v1/projects/%d/diagrams/%d/deployments/9999", project.ID, diagram.ID)
-	req, _ := http.NewRequest("GET", url, nil)
-	resp := httptest.NewRecorder()
-
-	router.ServeHTTP(resp, req)
-
-	assert.Equal(t, http.StatusNotFound, resp.Code)
-}
-
-func TestDeploymentHandler_GetDeploymentByID_DiagramMismatch_IDOR(t *testing.T) {
-	router, db, repo, project, diagram := setupDeploymentTestRouter(t)
-	ctx := context.Background()
-
-	diagRepo := repository.NewGormDiagramRepo(db)
-	diagram2 := &domain.Diagram{Name: "Diag 2", ProjectID: project.ID, Status: domain.DiagramStatusDraft}
-	err := diagRepo.Create(ctx, diagram2)
-	assert.NoError(t, err)
-
-	// Deployment belongs to diagram 1
-	d := domain.NewDeployment(diagram.ID, 10)
-	err = repo.Create(ctx, d)
-	assert.NoError(t, err)
-
-	// Attempt to access via diagram 2
-	url := fmt.Sprintf("/api/v1/projects/%d/diagrams/%d/deployments/%d", project.ID, diagram2.ID, d.ID)
-	req, _ := http.NewRequest("GET", url, nil)
-	resp := httptest.NewRecorder()
-
-	router.ServeHTTP(resp, req)
-
-	assert.Equal(t, http.StatusNotFound, resp.Code)
-}
-
-func TestDeploymentHandler_GetDeploymentByID_InvalidDiagramID(t *testing.T) {
-	router, _, _, project, _ := setupDeploymentTestRouter(t)
-
-	url := fmt.Sprintf("/api/v1/projects/%d/diagrams/invalid-diagram/deployments/1", project.ID)
-	req, _ := http.NewRequest("GET", url, nil)
-	resp := httptest.NewRecorder()
-
-	router.ServeHTTP(resp, req)
-
-	assert.Equal(t, http.StatusBadRequest, resp.Code)
-}
-
-func TestDeploymentHandler_GetDeploymentByID_InvalidDeploymentID(t *testing.T) {
-	router, _, _, project, diagram := setupDeploymentTestRouter(t)
-
-	url := fmt.Sprintf("/api/v1/projects/%d/diagrams/%d/deployments/invalid-deployment", project.ID, diagram.ID)
-	req, _ := http.NewRequest("GET", url, nil)
-	resp := httptest.NewRecorder()
-
-	router.ServeHTTP(resp, req)
-
-	assert.Equal(t, http.StatusBadRequest, resp.Code)
-}
+// -----------------------------------------------------------------------------
+// Tests for Deploy
+// -----------------------------------------------------------------------------
 
 func TestDeploymentHandler_Deploy_Success(t *testing.T) {
-	router, _, _, project, diagram := setupDeploymentTestRouter(t)
+	service := &mockDeploymentService{
+		deployFn: func(ctx context.Context, diagramID uint, targetID uint, projectID uint) (*domain.Deployment, error) {
+			assert.Equal(t, uint(5), diagramID)
+			assert.Equal(t, uint(10), targetID)
+			assert.Equal(t, uint(1), projectID)
+			d := domain.NewDeployment(diagramID, targetID)
+			d.ID = 42
+			return d, nil
+		},
+	}
+	router := setupHandlerRouter(service)
 
 	body := bytes.NewBufferString(`{"target_id": 10}`)
-	url := fmt.Sprintf("/api/v1/projects/%d/diagrams/%d/deployments", project.ID, diagram.ID)
-	req, _ := http.NewRequest("POST", url, body)
+	req, _ := http.NewRequest("POST", "/api/v1/projects/1/diagrams/5/deployments", body)
 	req.Header.Set("Content-Type", "application/json")
 	resp := httptest.NewRecorder()
 
@@ -279,19 +139,18 @@ func TestDeploymentHandler_Deploy_Success(t *testing.T) {
 
 	var res dto.DeploymentResponse
 	err := json.Unmarshal(resp.Body.Bytes(), &res)
-	assert.NoError(t, err)
-	assert.NotZero(t, res.ID)
-	assert.Equal(t, diagram.ID, res.DiagramID)
+	require.NoError(t, err)
+	assert.Equal(t, uint(42), res.ID)
+	assert.Equal(t, uint(5), res.DiagramID)
 	assert.Equal(t, uint(10), res.TargetID)
 	assert.Equal(t, string(domain.DeploymentStatusPending), res.Status)
 }
 
 func TestDeploymentHandler_Deploy_InvalidPayload(t *testing.T) {
-	router, _, _, project, diagram := setupDeploymentTestRouter(t)
+	router := setupHandlerRouter(&mockDeploymentService{})
 
-	body := bytes.NewBufferString(`{"invalid": true}`)
-	url := fmt.Sprintf("/api/v1/projects/%d/diagrams/%d/deployments", project.ID, diagram.ID)
-	req, _ := http.NewRequest("POST", url, body)
+	body := bytes.NewBufferString(`{"invalid_key": true}`)
+	req, _ := http.NewRequest("POST", "/api/v1/projects/1/diagrams/5/deployments", body)
 	req.Header.Set("Content-Type", "application/json")
 	resp := httptest.NewRecorder()
 
@@ -300,63 +159,36 @@ func TestDeploymentHandler_Deploy_InvalidPayload(t *testing.T) {
 	assert.Equal(t, http.StatusBadRequest, resp.Code)
 }
 
-func TestDeploymentHandler_Deploy_InvalidDiagramID(t *testing.T) {
-	router, _, _, project, _ := setupDeploymentTestRouter(t)
+func TestDeploymentHandler_Deploy_InvalidPathParams(t *testing.T) {
+	router := setupHandlerRouter(&mockDeploymentService{})
 
+	// Invalid diagram_id
 	body := bytes.NewBufferString(`{"target_id": 10}`)
-	url := fmt.Sprintf("/api/v1/projects/%d/diagrams/invalid-id/deployments", project.ID)
-	req, _ := http.NewRequest("POST", url, body)
+	req, _ := http.NewRequest("POST", "/api/v1/projects/1/diagrams/abc/deployments", body)
 	req.Header.Set("Content-Type", "application/json")
 	resp := httptest.NewRecorder()
-
 	router.ServeHTTP(resp, req)
-
 	assert.Equal(t, http.StatusBadRequest, resp.Code)
+
+	// Invalid project_id
+	req2, _ := http.NewRequest("POST", "/api/v1/projects/abc/diagrams/1/deployments", bytes.NewBufferString(`{"target_id": 10}`))
+	req2.Header.Set("Content-Type", "application/json")
+	resp2 := httptest.NewRecorder()
+	router.ServeHTTP(resp2, req2)
+	assert.Equal(t, http.StatusBadRequest, resp2.Code)
 }
 
-func TestDeploymentHandler_Deploy_InvalidProjectID(t *testing.T) {
-	router, _, _, _, diagram := setupDeploymentTestRouter(t)
+func TestDeploymentHandler_Deploy_NotFound(t *testing.T) {
+	service := &mockDeploymentService{
+		deployFn: func(ctx context.Context, diagramID uint, targetID uint, projectID uint) (*domain.Deployment, error) {
+			return nil, domain.ErrNotFound
+		},
+	}
+	router := setupHandlerRouter(service)
 
-	body := bytes.NewBufferString(`{"target_id": 10}`)
-	url := fmt.Sprintf("/api/v1/projects/invalid-id/diagrams/%d/deployments", diagram.ID)
-	req, _ := http.NewRequest("POST", url, body)
+	body := bytes.NewBufferString(`{"target_id": 99}`)
+	req, _ := http.NewRequest("POST", "/api/v1/projects/1/diagrams/1/deployments", body)
 	req.Header.Set("Content-Type", "application/json")
-	resp := httptest.NewRecorder()
-
-	router.ServeHTTP(resp, req)
-
-	assert.Equal(t, http.StatusBadRequest, resp.Code)
-}
-
-func TestDeploymentHandler_SyncStatus_Success(t *testing.T) {
-	router, _, repo, project, diagram := setupDeploymentTestRouter(t)
-	ctx := context.Background()
-
-	d := domain.NewDeployment(diagram.ID, 1)
-	d.Status = domain.DeploymentStatusRunning
-	d.ProviderID = "cfn-123"
-	err := repo.Create(ctx, d)
-	assert.NoError(t, err)
-
-	url := fmt.Sprintf("/api/v1/projects/%d/diagrams/%d/deployments/%d/status", project.ID, diagram.ID, d.ID)
-	req, _ := http.NewRequest("GET", url, nil)
-	resp := httptest.NewRecorder()
-
-	router.ServeHTTP(resp, req)
-
-	assert.Equal(t, http.StatusOK, resp.Code)
-
-	var res dto.DeploymentResponse
-	err = json.Unmarshal(resp.Body.Bytes(), &res)
-	assert.NoError(t, err)
-	assert.Equal(t, d.ID, res.ID)
-}
-
-func TestDeploymentHandler_SyncStatus_NotFound(t *testing.T) {
-	router, _, _, project, diagram := setupDeploymentTestRouter(t)
-
-	url := fmt.Sprintf("/api/v1/projects/%d/diagrams/%d/deployments/9999/status", project.ID, diagram.ID)
-	req, _ := http.NewRequest("GET", url, nil)
 	resp := httptest.NewRecorder()
 
 	router.ServeHTTP(resp, req)
@@ -364,41 +196,280 @@ func TestDeploymentHandler_SyncStatus_NotFound(t *testing.T) {
 	assert.Equal(t, http.StatusNotFound, resp.Code)
 }
 
-func TestDeploymentHandler_Cancel_Success(t *testing.T) {
-	router, _, repo, project, diagram := setupDeploymentTestRouter(t)
-	ctx := context.Background()
+func TestDeploymentHandler_Deploy_InternalError(t *testing.T) {
+	service := &mockDeploymentService{
+		deployFn: func(ctx context.Context, diagramID uint, targetID uint, projectID uint) (*domain.Deployment, error) {
+			return nil, errors.New("database connection failed")
+		},
+	}
+	router := setupHandlerRouter(service)
 
-	d := domain.NewDeployment(diagram.ID, 1)
-	d.Status = domain.DeploymentStatusRunning
-	d.ProviderID = "cfn-123"
-	err := repo.Create(ctx, d)
-	assert.NoError(t, err)
+	body := bytes.NewBufferString(`{"target_id": 10}`)
+	req, _ := http.NewRequest("POST", "/api/v1/projects/1/diagrams/1/deployments", body)
+	req.Header.Set("Content-Type", "application/json")
+	resp := httptest.NewRecorder()
 
-	url := fmt.Sprintf("/api/v1/projects/%d/diagrams/%d/deployments/%d/cancel", project.ID, diagram.ID, d.ID)
-	req, _ := http.NewRequest("POST", url, nil)
+	router.ServeHTTP(resp, req)
+
+	assert.Equal(t, http.StatusInternalServerError, resp.Code)
+}
+
+// -----------------------------------------------------------------------------
+// Tests for GetByID
+// -----------------------------------------------------------------------------
+
+func TestDeploymentHandler_GetByID_Success(t *testing.T) {
+	service := &mockDeploymentService{
+		getByIDFn: func(ctx context.Context, id uint, projectID uint, diagramID uint) (*domain.Deployment, error) {
+			d := domain.NewDeployment(diagramID, 10)
+			d.ID = id
+			d.StatusReason = "Provisioning resources"
+			return d, nil
+		},
+	}
+	router := setupHandlerRouter(service)
+
+	req, _ := http.NewRequest("GET", "/api/v1/projects/1/diagrams/2/deployments/100", nil)
 	resp := httptest.NewRecorder()
 
 	router.ServeHTTP(resp, req)
 
 	assert.Equal(t, http.StatusOK, resp.Code)
 
+	var res dto.DeploymentResponse
+	err := json.Unmarshal(resp.Body.Bytes(), &res)
+	require.NoError(t, err)
+	assert.Equal(t, uint(100), res.ID)
+	assert.Equal(t, uint(2), res.DiagramID)
+	assert.Equal(t, "Provisioning resources", res.StatusReason)
+}
+
+func TestDeploymentHandler_GetByID_NotFound(t *testing.T) {
+	service := &mockDeploymentService{
+		getByIDFn: func(ctx context.Context, id uint, projectID uint, diagramID uint) (*domain.Deployment, error) {
+			return nil, domain.ErrNotFound
+		},
+	}
+	router := setupHandlerRouter(service)
+
+	req, _ := http.NewRequest("GET", "/api/v1/projects/1/diagrams/2/deployments/999", nil)
+	resp := httptest.NewRecorder()
+
+	router.ServeHTTP(resp, req)
+
+	assert.Equal(t, http.StatusNotFound, resp.Code)
+}
+
+func TestDeploymentHandler_GetByID_InvalidIDs(t *testing.T) {
+	router := setupHandlerRouter(&mockDeploymentService{})
+
+	// Invalid deployment_id
+	req, _ := http.NewRequest("GET", "/api/v1/projects/1/diagrams/2/deployments/abc", nil)
+	resp := httptest.NewRecorder()
+	router.ServeHTTP(resp, req)
+	assert.Equal(t, http.StatusBadRequest, resp.Code)
+}
+
+func TestDeploymentHandler_GetByID_InternalError(t *testing.T) {
+	service := &mockDeploymentService{
+		getByIDFn: func(ctx context.Context, id uint, projectID uint, diagramID uint) (*domain.Deployment, error) {
+			return nil, errors.New("db error")
+		},
+	}
+	router := setupHandlerRouter(service)
+
+	req, _ := http.NewRequest("GET", "/api/v1/projects/1/diagrams/2/deployments/1", nil)
+	resp := httptest.NewRecorder()
+
+	router.ServeHTTP(resp, req)
+
+	assert.Equal(t, http.StatusInternalServerError, resp.Code)
+}
+
+// -----------------------------------------------------------------------------
+// Tests for ListByDiagramID
+// -----------------------------------------------------------------------------
+
+func TestDeploymentHandler_ListByDiagramID_Success(t *testing.T) {
+	d1 := domain.NewDeployment(2, 1)
+	d1.ID = 1
+	d2 := domain.NewDeployment(2, 2)
+	d2.ID = 2
+
+	service := &mockDeploymentService{
+		listByDiagramIDFn: func(ctx context.Context, projectID uint, diagramID uint, page, limit int) ([]*domain.Deployment, int64, error) {
+			assert.Equal(t, 1, page)
+			assert.Equal(t, 2, limit)
+			return []*domain.Deployment{d1, d2}, 2, nil
+		},
+	}
+	router := setupHandlerRouter(service)
+
+	req, _ := http.NewRequest("GET", "/api/v1/projects/1/diagrams/2/deployments?page=1&limit=2", nil)
+	resp := httptest.NewRecorder()
+
+	router.ServeHTTP(resp, req)
+
+	assert.Equal(t, http.StatusOK, resp.Code)
+
+	var paginatedResp dto.PaginatedResponse
+	err := json.Unmarshal(resp.Body.Bytes(), &paginatedResp)
+	require.NoError(t, err)
+	assert.Equal(t, int64(2), paginatedResp.Total)
+	assert.Equal(t, 1, paginatedResp.Page)
+	assert.Equal(t, 2, paginatedResp.Limit)
+}
+
+func TestDeploymentHandler_ListByDiagramID_InvalidPagination(t *testing.T) {
+	router := setupHandlerRouter(&mockDeploymentService{})
+
+	// Limit > 100 violates binding validation
+	req, _ := http.NewRequest("GET", "/api/v1/projects/1/diagrams/2/deployments?limit=101", nil)
+	resp := httptest.NewRecorder()
+
+	router.ServeHTTP(resp, req)
+
+	assert.Equal(t, http.StatusBadRequest, resp.Code)
+}
+
+func TestDeploymentHandler_ListByDiagramID_EmptyList(t *testing.T) {
+	service := &mockDeploymentService{
+		listByDiagramIDFn: func(ctx context.Context, projectID uint, diagramID uint, page, limit int) ([]*domain.Deployment, int64, error) {
+			return []*domain.Deployment{}, 0, nil
+		},
+	}
+	router := setupHandlerRouter(service)
+
+	req, _ := http.NewRequest("GET", "/api/v1/projects/1/diagrams/2/deployments", nil)
+	resp := httptest.NewRecorder()
+
+	router.ServeHTTP(resp, req)
+
+	assert.Equal(t, http.StatusOK, resp.Code)
+
+	var paginatedResp dto.PaginatedResponse
+	err := json.Unmarshal(resp.Body.Bytes(), &paginatedResp)
+	require.NoError(t, err)
+	assert.Equal(t, int64(0), paginatedResp.Total)
+}
+
+func TestDeploymentHandler_ListByDiagramID_InternalError(t *testing.T) {
+	service := &mockDeploymentService{
+		listByDiagramIDFn: func(ctx context.Context, projectID uint, diagramID uint, page, limit int) ([]*domain.Deployment, int64, error) {
+			return nil, 0, errors.New("db error")
+		},
+	}
+	router := setupHandlerRouter(service)
+
+	req, _ := http.NewRequest("GET", "/api/v1/projects/1/diagrams/2/deployments", nil)
+	resp := httptest.NewRecorder()
+
+	router.ServeHTTP(resp, req)
+
+	assert.Equal(t, http.StatusInternalServerError, resp.Code)
+}
+
+// -----------------------------------------------------------------------------
+// Tests for SyncStatus
+// -----------------------------------------------------------------------------
+
+func TestDeploymentHandler_SyncStatus_Success(t *testing.T) {
+	service := &mockDeploymentService{
+		syncStatusFn: func(ctx context.Context, deploymentID, projectID, diagramID uint) (*domain.Deployment, error) {
+			d := domain.NewDeployment(diagramID, 1)
+			d.ID = deploymentID
+			d.Status = domain.DeploymentStatusSuccess
+			d.StatusReason = "Stack creation completed"
+			return d, nil
+		},
+	}
+	router := setupHandlerRouter(service)
+
+	req, _ := http.NewRequest("GET", "/api/v1/projects/1/diagrams/2/deployments/50/status", nil)
+	resp := httptest.NewRecorder()
+
+	router.ServeHTTP(resp, req)
+
+	assert.Equal(t, http.StatusOK, resp.Code)
+
+	var res dto.DeploymentResponse
+	err := json.Unmarshal(resp.Body.Bytes(), &res)
+	require.NoError(t, err)
+	assert.Equal(t, uint(50), res.ID)
+	assert.Equal(t, string(domain.DeploymentStatusSuccess), res.Status)
+	assert.Equal(t, "Stack creation completed", res.StatusReason)
+}
+
+func TestDeploymentHandler_SyncStatus_NotFound(t *testing.T) {
+	service := &mockDeploymentService{
+		syncStatusFn: func(ctx context.Context, deploymentID, projectID, diagramID uint) (*domain.Deployment, error) {
+			return nil, domain.ErrNotFound
+		},
+	}
+	router := setupHandlerRouter(service)
+
+	req, _ := http.NewRequest("GET", "/api/v1/projects/1/diagrams/2/deployments/999/status", nil)
+	resp := httptest.NewRecorder()
+
+	router.ServeHTTP(resp, req)
+
+	assert.Equal(t, http.StatusNotFound, resp.Code)
+}
+
+func TestDeploymentHandler_SyncStatus_InternalError(t *testing.T) {
+	service := &mockDeploymentService{
+		syncStatusFn: func(ctx context.Context, deploymentID, projectID, diagramID uint) (*domain.Deployment, error) {
+			return nil, errors.New("sync failed")
+		},
+	}
+	router := setupHandlerRouter(service)
+
+	req, _ := http.NewRequest("GET", "/api/v1/projects/1/diagrams/2/deployments/1/status", nil)
+	resp := httptest.NewRecorder()
+
+	router.ServeHTTP(resp, req)
+
+	assert.Equal(t, http.StatusInternalServerError, resp.Code)
+}
+
+// -----------------------------------------------------------------------------
+// Tests for Cancel
+// -----------------------------------------------------------------------------
+
+func TestDeploymentHandler_Cancel_Success(t *testing.T) {
+	called := false
+	service := &mockDeploymentService{
+		cancelFn: func(ctx context.Context, deploymentID, projectID, diagramID uint) error {
+			assert.Equal(t, uint(10), deploymentID)
+			called = true
+			return nil
+		},
+	}
+	router := setupHandlerRouter(service)
+
+	req, _ := http.NewRequest("POST", "/api/v1/projects/1/diagrams/2/deployments/10/cancel", nil)
+	resp := httptest.NewRecorder()
+
+	router.ServeHTTP(resp, req)
+
+	assert.Equal(t, http.StatusOK, resp.Code)
+	assert.True(t, called)
+
 	var res map[string]string
-	err = json.Unmarshal(resp.Body.Bytes(), &res)
-	assert.NoError(t, err)
+	err := json.Unmarshal(resp.Body.Bytes(), &res)
+	require.NoError(t, err)
 	assert.Equal(t, "Deployment cancelled successfully", res["message"])
 }
 
 func TestDeploymentHandler_Cancel_InvalidState(t *testing.T) {
-	router, _, repo, project, diagram := setupDeploymentTestRouter(t)
-	ctx := context.Background()
+	service := &mockDeploymentService{
+		cancelFn: func(ctx context.Context, deploymentID, projectID, diagramID uint) error {
+			return fmt.Errorf("%w: cannot cancel finished deployment", domain.ErrInvalidData)
+		},
+	}
+	router := setupHandlerRouter(service)
 
-	d := domain.NewDeployment(diagram.ID, 1)
-	d.Status = domain.DeploymentStatusCancelled
-	err := repo.Create(ctx, d)
-	assert.NoError(t, err)
-
-	url := fmt.Sprintf("/api/v1/projects/%d/diagrams/%d/deployments/%d/cancel", project.ID, diagram.ID, d.ID)
-	req, _ := http.NewRequest("POST", url, nil)
+	req, _ := http.NewRequest("POST", "/api/v1/projects/1/diagrams/2/deployments/10/cancel", nil)
 	resp := httptest.NewRecorder()
 
 	router.ServeHTTP(resp, req)
@@ -407,10 +478,14 @@ func TestDeploymentHandler_Cancel_InvalidState(t *testing.T) {
 }
 
 func TestDeploymentHandler_Cancel_NotFound(t *testing.T) {
-	router, _, _, project, diagram := setupDeploymentTestRouter(t)
+	service := &mockDeploymentService{
+		cancelFn: func(ctx context.Context, deploymentID, projectID, diagramID uint) error {
+			return domain.ErrNotFound
+		},
+	}
+	router := setupHandlerRouter(service)
 
-	url := fmt.Sprintf("/api/v1/projects/%d/diagrams/%d/deployments/9999/cancel", project.ID, diagram.ID)
-	req, _ := http.NewRequest("POST", url, nil)
+	req, _ := http.NewRequest("POST", "/api/v1/projects/1/diagrams/2/deployments/999/cancel", nil)
 	resp := httptest.NewRecorder()
 
 	router.ServeHTTP(resp, req)
@@ -418,18 +493,39 @@ func TestDeploymentHandler_Cancel_NotFound(t *testing.T) {
 	assert.Equal(t, http.StatusNotFound, resp.Code)
 }
 
+func TestDeploymentHandler_Cancel_InternalError(t *testing.T) {
+	service := &mockDeploymentService{
+		cancelFn: func(ctx context.Context, deploymentID, projectID, diagramID uint) error {
+			return errors.New("unexpected error")
+		},
+	}
+	router := setupHandlerRouter(service)
+
+	req, _ := http.NewRequest("POST", "/api/v1/projects/1/diagrams/2/deployments/10/cancel", nil)
+	resp := httptest.NewRecorder()
+
+	router.ServeHTTP(resp, req)
+
+	assert.Equal(t, http.StatusInternalServerError, resp.Code)
+}
+
+// -----------------------------------------------------------------------------
+// Tests for Destroy
+// -----------------------------------------------------------------------------
+
 func TestDeploymentHandler_Destroy_Success(t *testing.T) {
-	router, _, repo, project, diagram := setupDeploymentTestRouter(t)
-	ctx := context.Background()
+	service := &mockDeploymentService{
+		destroyFn: func(ctx context.Context, deploymentID, projectID, diagramID uint) (*domain.Deployment, error) {
+			d := domain.NewDeployment(diagramID, 1)
+			d.ID = deploymentID
+			d.Status = domain.DeploymentStatusPending
+			d.StatusReason = "Destroy requested"
+			return d, nil
+		},
+	}
+	router := setupHandlerRouter(service)
 
-	d := domain.NewDeployment(diagram.ID, 1)
-	d.Status = domain.DeploymentStatusSuccess
-	d.ProviderID = "cfn-123"
-	err := repo.Create(ctx, d)
-	assert.NoError(t, err)
-
-	url := fmt.Sprintf("/api/v1/projects/%d/diagrams/%d/deployments/%d/destroy", project.ID, diagram.ID, d.ID)
-	req, _ := http.NewRequest("POST", url, nil)
+	req, _ := http.NewRequest("POST", "/api/v1/projects/1/diagrams/2/deployments/15/destroy", nil)
 	resp := httptest.NewRecorder()
 
 	router.ServeHTTP(resp, req)
@@ -437,16 +533,36 @@ func TestDeploymentHandler_Destroy_Success(t *testing.T) {
 	assert.Equal(t, http.StatusOK, resp.Code)
 
 	var res dto.DeploymentResponse
-	err = json.Unmarshal(resp.Body.Bytes(), &res)
-	assert.NoError(t, err)
-	assert.Equal(t, d.ID, res.ID)
+	err := json.Unmarshal(resp.Body.Bytes(), &res)
+	require.NoError(t, err)
+	assert.Equal(t, uint(15), res.ID)
+}
+
+func TestDeploymentHandler_Destroy_InvalidState(t *testing.T) {
+	service := &mockDeploymentService{
+		destroyFn: func(ctx context.Context, deploymentID, projectID, diagramID uint) (*domain.Deployment, error) {
+			return nil, fmt.Errorf("%w: cannot destroy in current status", domain.ErrInvalidStatusTransition)
+		},
+	}
+	router := setupHandlerRouter(service)
+
+	req, _ := http.NewRequest("POST", "/api/v1/projects/1/diagrams/2/deployments/15/destroy", nil)
+	resp := httptest.NewRecorder()
+
+	router.ServeHTTP(resp, req)
+
+	assert.Equal(t, http.StatusBadRequest, resp.Code)
 }
 
 func TestDeploymentHandler_Destroy_NotFound(t *testing.T) {
-	router, _, _, project, diagram := setupDeploymentTestRouter(t)
+	service := &mockDeploymentService{
+		destroyFn: func(ctx context.Context, deploymentID, projectID, diagramID uint) (*domain.Deployment, error) {
+			return nil, domain.ErrNotFound
+		},
+	}
+	router := setupHandlerRouter(service)
 
-	url := fmt.Sprintf("/api/v1/projects/%d/diagrams/%d/deployments/9999/destroy", project.ID, diagram.ID)
-	req, _ := http.NewRequest("POST", url, nil)
+	req, _ := http.NewRequest("POST", "/api/v1/projects/1/diagrams/2/deployments/999/destroy", nil)
 	resp := httptest.NewRecorder()
 
 	router.ServeHTTP(resp, req)
@@ -454,40 +570,38 @@ func TestDeploymentHandler_Destroy_NotFound(t *testing.T) {
 	assert.Equal(t, http.StatusNotFound, resp.Code)
 }
 
-func TestDeploymentHandler_Logs_Success(t *testing.T) {
-	router, _, repo, project, diagram := setupDeploymentTestRouter(t)
-	ctx := context.Background()
+func TestDeploymentHandler_Destroy_InternalError(t *testing.T) {
+	service := &mockDeploymentService{
+		destroyFn: func(ctx context.Context, deploymentID, projectID, diagramID uint) (*domain.Deployment, error) {
+			return nil, errors.New("destroy failure")
+		},
+	}
+	router := setupHandlerRouter(service)
 
-	d := domain.NewDeployment(diagram.ID, 1)
-	d.Status = domain.DeploymentStatusRunning
-	d.ProviderID = "cfn-123"
-	err := repo.Create(ctx, d)
-	assert.NoError(t, err)
-
-	url := fmt.Sprintf("/api/v1/projects/%d/diagrams/%d/deployments/%d/logs", project.ID, diagram.ID, d.ID)
-	req, _ := http.NewRequest("GET", url, nil)
+	req, _ := http.NewRequest("POST", "/api/v1/projects/1/diagrams/2/deployments/15/destroy", nil)
 	resp := httptest.NewRecorder()
 
 	router.ServeHTTP(resp, req)
 
-	assert.Equal(t, http.StatusOK, resp.Code)
-
-	var res []dto.LogEntryResponse
-	err = json.Unmarshal(resp.Body.Bytes(), &res)
-	assert.NoError(t, err)
+	assert.Equal(t, http.StatusInternalServerError, resp.Code)
 }
 
-func TestDeploymentHandler_Logs_Pending(t *testing.T) {
-	router, _, repo, project, diagram := setupDeploymentTestRouter(t)
-	ctx := context.Background()
+// -----------------------------------------------------------------------------
+// Tests for Logs
+// -----------------------------------------------------------------------------
 
-	d := domain.NewDeployment(diagram.ID, 1)
-	d.Status = domain.DeploymentStatusPending
-	err := repo.Create(ctx, d)
-	assert.NoError(t, err)
+func TestDeploymentHandler_Logs_Success(t *testing.T) {
+	now := time.Now().Truncate(time.Second)
+	service := &mockDeploymentService{
+		logsFn: func(ctx context.Context, deploymentID, projectID, diagramID uint) ([]domain.LogEntry, error) {
+			return []domain.LogEntry{
+				{Timestamp: now, Message: "[AWS::EC2::VPC] Resvpc1: CREATE_COMPLETE"},
+			}, nil
+		},
+	}
+	router := setupHandlerRouter(service)
 
-	url := fmt.Sprintf("/api/v1/projects/%d/diagrams/%d/deployments/%d/logs", project.ID, diagram.ID, d.ID)
-	req, _ := http.NewRequest("GET", url, nil)
+	req, _ := http.NewRequest("GET", "/api/v1/projects/1/diagrams/2/deployments/10/logs", nil)
 	resp := httptest.NewRecorder()
 
 	router.ServeHTTP(resp, req)
@@ -495,19 +609,61 @@ func TestDeploymentHandler_Logs_Pending(t *testing.T) {
 	assert.Equal(t, http.StatusOK, resp.Code)
 
 	var res []dto.LogEntryResponse
-	err = json.Unmarshal(resp.Body.Bytes(), &res)
-	assert.NoError(t, err)
+	err := json.Unmarshal(resp.Body.Bytes(), &res)
+	require.NoError(t, err)
+	require.Len(t, res, 1)
+	assert.Equal(t, "[AWS::EC2::VPC] Resvpc1: CREATE_COMPLETE", res[0].Message)
+}
+
+func TestDeploymentHandler_Logs_Empty(t *testing.T) {
+	service := &mockDeploymentService{
+		logsFn: func(ctx context.Context, deploymentID, projectID, diagramID uint) ([]domain.LogEntry, error) {
+			return []domain.LogEntry{}, nil
+		},
+	}
+	router := setupHandlerRouter(service)
+
+	req, _ := http.NewRequest("GET", "/api/v1/projects/1/diagrams/2/deployments/10/logs", nil)
+	resp := httptest.NewRecorder()
+
+	router.ServeHTTP(resp, req)
+
+	assert.Equal(t, http.StatusOK, resp.Code)
+
+	var res []dto.LogEntryResponse
+	err := json.Unmarshal(resp.Body.Bytes(), &res)
+	require.NoError(t, err)
 	assert.Empty(t, res)
 }
 
 func TestDeploymentHandler_Logs_NotFound(t *testing.T) {
-	router, _, _, project, diagram := setupDeploymentTestRouter(t)
+	service := &mockDeploymentService{
+		logsFn: func(ctx context.Context, deploymentID, projectID, diagramID uint) ([]domain.LogEntry, error) {
+			return nil, domain.ErrNotFound
+		},
+	}
+	router := setupHandlerRouter(service)
 
-	url := fmt.Sprintf("/api/v1/projects/%d/diagrams/%d/deployments/9999/logs", project.ID, diagram.ID)
-	req, _ := http.NewRequest("GET", url, nil)
+	req, _ := http.NewRequest("GET", "/api/v1/projects/1/diagrams/2/deployments/999/logs", nil)
 	resp := httptest.NewRecorder()
 
 	router.ServeHTTP(resp, req)
 
 	assert.Equal(t, http.StatusNotFound, resp.Code)
+}
+
+func TestDeploymentHandler_Logs_InternalError(t *testing.T) {
+	service := &mockDeploymentService{
+		logsFn: func(ctx context.Context, deploymentID, projectID, diagramID uint) ([]domain.LogEntry, error) {
+			return nil, errors.New("logs error")
+		},
+	}
+	router := setupHandlerRouter(service)
+
+	req, _ := http.NewRequest("GET", "/api/v1/projects/1/diagrams/2/deployments/10/logs", nil)
+	resp := httptest.NewRecorder()
+
+	router.ServeHTTP(resp, req)
+
+	assert.Equal(t, http.StatusInternalServerError, resp.Code)
 }

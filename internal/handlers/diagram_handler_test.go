@@ -25,7 +25,6 @@ import (
 )
 
 func setupTestRouter(t *testing.T) (*gin.Engine, *gorm.DB, *domain.Project, *domain.Diagram) {
-	_ = crypto.Init("12345678901234567890123456789012")
 	gin.SetMode(gin.TestMode)
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	assert.NoError(t, err)
@@ -35,7 +34,8 @@ func setupTestRouter(t *testing.T) (*gin.Engine, *gorm.DB, *domain.Project, *dom
 
 	projectRepo := repository.NewGormProjectRepo(db)
 	diagramRepo := repository.NewGormDiagramRepo(db)
-	targetRepo := repository.NewGormTargetRepo(db)
+	enc, _ := crypto.NewAESGCMEncryptor("12345678901234567890123456789012")
+	targetRepo := repository.NewGormTargetRepo(db, enc)
 
 	ruleProvider := static.NewStaticProvider()
 	valEngine := validator.NewValidationEngine(ruleProvider)

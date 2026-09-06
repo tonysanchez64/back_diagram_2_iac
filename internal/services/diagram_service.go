@@ -19,31 +19,41 @@ type DiagramRepository interface {
 	ListByProjectID(ctx context.Context, projectID uint, page, limit int) ([]*domain.Diagram, int64, error)
 }
 
-type DiagramService struct {
-	diagramRepo    DiagramRepository
-	projectService *ProjectService
-	targetService  *TargetService
-	validator      DiagramValidator
+type ProjectReader interface {
+	GetByID(ctx context.Context, id uint) (*domain.Project, error)
 }
 
-func NewDiagramService(diagramRepo DiagramRepository, projectService *ProjectService, targetService *TargetService, validator DiagramValidator) *DiagramService {
+type TargetReader interface {
+	GetByID(ctx context.Context, id uint) (*domain.Target, error)
+}
+
+type DiagramService struct {
+	diagramRepo   DiagramRepository
+	projectReader ProjectReader
+	targetReader  TargetReader
+	validator     DiagramValidator
+}
+
+func NewDiagramService(diagramRepo DiagramRepository, projectReader ProjectReader, targetReader TargetReader, validator DiagramValidator) *DiagramService {
 	return &DiagramService{
-		diagramRepo:    diagramRepo,
-		projectService: projectService,
-		targetService:  targetService,
-		validator:      validator,
+		diagramRepo:   diagramRepo,
+		projectReader: projectReader,
+		targetReader:  targetReader,
+		validator:     validator,
 	}
 }
 
 func (s *DiagramService) Create(ctx context.Context, diagram *domain.Diagram) (*domain.Diagram, error) {
 	// Check if the parent project exists
-	if _, err := s.projectService.GetByID(ctx, diagram.ProjectID); err != nil {
-		return nil, fmt.Errorf("DiagramService.Create - parent project with ID %d does not exist: %w", diagram.ProjectID, err)
+	if s.projectReader != nil {
+		if _, err := s.projectReader.GetByID(ctx, diagram.ProjectID); err != nil {
+			return nil, fmt.Errorf("DiagramService.Create - parent project with ID %d does not exist: %w", diagram.ProjectID, err)
+		}
 	}
 
 	// Verify target exists if provided
-	if diagram.TargetID != nil && s.targetService != nil {
-		if _, err := s.targetService.GetByID(ctx, *diagram.TargetID); err != nil {
+	if diagram.TargetID != nil && s.targetReader != nil {
+		if _, err := s.targetReader.GetByID(ctx, *diagram.TargetID); err != nil {
 			return nil, fmt.Errorf("DiagramService.Create - target with ID %d does not exist: %w", *diagram.TargetID, err)
 		}
 	}
@@ -75,8 +85,8 @@ func (s *DiagramService) UpdateMetadata(ctx context.Context, id uint, projectID 
 	}
 
 	// Verify target exists if provided
-	if targetID != nil && s.targetService != nil {
-		if _, err := s.targetService.GetByID(ctx, *targetID); err != nil {
+	if targetID != nil && s.targetReader != nil {
+		if _, err := s.targetReader.GetByID(ctx, *targetID); err != nil {
 			return nil, fmt.Errorf("DiagramService.UpdateMetadata - target with ID %d does not exist: %w", *targetID, err)
 		}
 	}

@@ -22,8 +22,6 @@ import (
 )
 
 func setupTargetTestRouter(t *testing.T) *gin.Engine {
-	_ = crypto.Init("12345678901234567890123456789012")
-
 	gin.SetMode(gin.TestMode)
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	assert.NoError(t, err)
@@ -31,7 +29,8 @@ func setupTargetTestRouter(t *testing.T) *gin.Engine {
 	err = db.AutoMigrate(&models.ProjectModel{}, &models.DiagramModel{}, &models.TargetModel{}, &models.DeploymentModel{})
 	assert.NoError(t, err)
 
-	targetRepo := repository.NewGormTargetRepo(db)
+	enc, _ := crypto.NewAESGCMEncryptor("12345678901234567890123456789012")
+	targetRepo := repository.NewGormTargetRepo(db, enc)
 	targetService := services.NewTargetService(targetRepo)
 
 	discardLogger := slog.New(slog.NewTextHandler(io.Discard, nil))

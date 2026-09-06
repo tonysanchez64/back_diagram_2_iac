@@ -40,7 +40,11 @@ func main() {
 	// Initialize structured logger instance
 	log := logger.New(cfg.Env)
 
-	crypto.Init(cfg.EncryptionKey)
+	encryptor, err := crypto.NewAESGCMEncryptor(cfg.EncryptionKey)
+	if err != nil {
+		log.Error("❌ Failed to initialize encryptor", "error", err)
+		os.Exit(1)
+	}
 
 	gin.SetMode(cfg.GinMode)
 
@@ -48,7 +52,7 @@ func main() {
 	db := database.InitDB(cfg, log)
 
 	// Initialize Repositories
-	projectRepo, diagramRepo, targetRepo, deploymentRepo := initRepositories(db)
+	projectRepo, diagramRepo, targetRepo, deploymentRepo := initRepositories(db, encryptor)
 
 	// Initialize Rule Provider
 	ruleProvider := setupRuleProvider()
@@ -118,10 +122,10 @@ func main() {
 }
 
 // initRepositories instantiates repositories for projects, diagrams, targets, and deployments.
-func initRepositories(db *gorm.DB) (*repository.GormProjectRepo, *repository.GormDiagramRepo, *repository.GormTargetRepo, *repository.GormDeploymentRepo) {
+func initRepositories(db *gorm.DB, encryptor crypto.Encryptor) (*repository.GormProjectRepo, *repository.GormDiagramRepo, *repository.GormTargetRepo, *repository.GormDeploymentRepo) {
 	projectRepo := repository.NewGormProjectRepo(db)
 	diagramRepo := repository.NewGormDiagramRepo(db)
-	targetRepo := repository.NewGormTargetRepo(db)
+	targetRepo := repository.NewGormTargetRepo(db, encryptor)
 	deploymentRepo := repository.NewGormDeploymentRepo(db)
 	return projectRepo, diagramRepo, targetRepo, deploymentRepo
 }

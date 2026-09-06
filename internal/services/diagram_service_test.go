@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/tonysanchez64/diagram2iac/internal/crypto"
 	"github.com/tonysanchez64/diagram2iac/internal/database/models"
 	"github.com/tonysanchez64/diagram2iac/internal/domain"
 	"github.com/tonysanchez64/diagram2iac/internal/repository"
@@ -16,7 +17,8 @@ func TestDiagramService_CreateDiagram(t *testing.T) {
 	repo := repository.NewGormDiagramRepo(db)
 	projectRepo := repository.NewGormProjectRepo(db)
 	projectService := services.NewProjectService(projectRepo)
-	targetRepo := repository.NewGormTargetRepo(db)
+	enc, _ := crypto.NewAESGCMEncryptor("12345678901234567890123456789012")
+	targetRepo := repository.NewGormTargetRepo(db, enc)
 	targetService := services.NewTargetService(targetRepo)
 	service := services.NewDiagramService(repo, projectService, targetService, nil)
 	ctx := context.Background()
@@ -379,7 +381,8 @@ func TestDiagramService_TargetAssignment_And_IDOR(t *testing.T) {
 	repo := repository.NewGormDiagramRepo(db)
 	projectRepo := repository.NewGormProjectRepo(db)
 	projectService := services.NewProjectService(projectRepo)
-	targetRepo := repository.NewGormTargetRepo(db)
+	enc, _ := crypto.NewAESGCMEncryptor("12345678901234567890123456789012")
+	targetRepo := repository.NewGormTargetRepo(db, enc)
 	targetService := services.NewTargetService(targetRepo)
 	service := services.NewDiagramService(repo, projectService, targetService, nil)
 	ctx := context.Background()

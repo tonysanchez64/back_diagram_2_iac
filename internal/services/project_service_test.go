@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
-	"github.com/tonysanchez64/diagram2iac/internal/crypto"
 	"github.com/tonysanchez64/diagram2iac/internal/database/models"
 	"github.com/tonysanchez64/diagram2iac/internal/domain"
 	"github.com/tonysanchez64/diagram2iac/internal/repository"
@@ -19,8 +18,6 @@ import (
 )
 
 func setupTestDB(t *testing.T) *gorm.DB {
-	_ = crypto.Init("12345678901234567890123456789012")
-
 	b := make([]byte, 8)
 	_, _ = rand.Read(b)
 	dsn := fmt.Sprintf("file:%s?mode=memory&cache=shared", hex.EncodeToString(b))

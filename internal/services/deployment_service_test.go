@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/tonysanchez64/diagram2iac/internal/crypto"
 	"github.com/tonysanchez64/diagram2iac/internal/domain"
 	"github.com/tonysanchez64/diagram2iac/internal/repository"
 	"github.com/tonysanchez64/diagram2iac/internal/services"
@@ -16,7 +17,8 @@ func setupDeploymentTestServices(t *testing.T) (*services.DeploymentService, *re
 	depRepo := repository.NewGormDeploymentRepo(db)
 	diagRepo := repository.NewGormDiagramRepo(db)
 	projRepo := repository.NewGormProjectRepo(db)
-	targetRepo := repository.NewGormTargetRepo(db)
+	enc, _ := crypto.NewAESGCMEncryptor("12345678901234567890123456789012")
+	targetRepo := repository.NewGormTargetRepo(db, enc)
 
 	projService := services.NewProjectService(projRepo)
 	targetService := services.NewTargetService(targetRepo)
@@ -94,3 +96,52 @@ func TestDeploymentService_GetDeploymentByID(t *testing.T) {
 	assert.Nil(t, notFound)
 	assert.ErrorIs(t, err, domain.ErrNotFound)
 }
+
+func TestDeployment_StateTransitions(t *testing.T) {
+	dep := domain.NewDeployment(1, 1)
+	assert.Equal(t, domain.DeploymentStatusPending, dep.Status)
+
+	// Valid: Pending -> Running
+	err := dep.TransitionTo(domain.DeploymentStatusRunning)
+	assert.NoError(t, err)
+	assert.Equal(t, domain.DeploymentStatusRunning, dep.Status)
+
+	// Valid: Running -> Success
+	err = dep.TransitionTo(domain.DeploymentStatusSuccess)
+	assert.NoError(t, err)
+	assert.Equal(t, domain.DeploymentStatusSuccess, dep.Status)
+
+	// Valid: Success -> Destroying
+	err = dep.TransitionTo(domain.DeploymentStatusDestroying)
+	assert.NoError(t, err)
+	assert.Equal(t, domain.DeploymentStatusDestroying, dep.Status)
+
+	// Valid: Destroying -> Destroyed
+	err = dep.TransitionTo(domain.DeploymentStatusDestroyed)
+	assert.NoError(t, err)
+	assert.Equal(t, domain.DeploymentStatusDestroyed, dep.Status)
+
+	// Invalid: Destroyed -> Running (terminal state)
+	err = dep.TransitionTo(domain.DeploymentStatusRunning)
+	assert.Error(t, err)
+	assert.ErrorIs(t, err, domain.ErrInvalidStatusTransition)
+}
+
+func TestDeployment_CanCancelAndIsTerminal(t *testing.T) {
+	dep := domain.NewDeployment(1, 1)
+
+	// In Pending: CanCancel true, IsTerminal false
+	assert.True(t, dep.CanCancel())
+	assert.False(t, dep.IsTerminal())
+
+	// In Running: CanCancel true, IsTerminal false
+	_ = dep.TransitionTo(domain.DeploymentStatusRunning)
+	assert.True(t, dep.CanCancel())
+	assert.False(t, dep.IsTerminal())
+
+	// In Cancelled: CanCancel false, IsTerminal true
+	_ = dep.TransitionTo(domain.DeploymentStatusCancelled)
+	assert.False(t, dep.CanCancel())
+	assert.True(t, dep.IsTerminal())
+}
+

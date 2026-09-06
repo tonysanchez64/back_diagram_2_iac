@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/tonysanchez64/diagram2iac/internal/crypto"
 	"github.com/tonysanchez64/diagram2iac/internal/database/models"
 	"github.com/tonysanchez64/diagram2iac/internal/domain"
 	"github.com/tonysanchez64/diagram2iac/internal/repository"
@@ -13,7 +14,8 @@ import (
 
 func TestTargetService_CRUD_And_Rotation(t *testing.T) {
 	db := setupTestDB(t)
-	repo := repository.NewGormTargetRepo(db)
+	enc, _ := crypto.NewAESGCMEncryptor("12345678901234567890123456789012")
+	repo := repository.NewGormTargetRepo(db, enc)
 	service := services.NewTargetService(repo)
 	ctx := context.Background()
 
@@ -76,3 +78,34 @@ func TestTargetService_CRUD_And_Rotation(t *testing.T) {
 	_, err = service.GetByID(ctx, created.ID)
 	assert.ErrorIs(t, err, domain.ErrNotFound)
 }
+
+func TestAESGCMEncryptor_UnitTests(t *testing.T) {
+	// 1. Invalid key size
+	_, err := crypto.NewAESGCMEncryptor("too-short")
+	assert.Error(t, err)
+
+	// 2. Valid key
+	key := "12345678901234567890123456789012"
+	enc, err := crypto.NewAESGCMEncryptor(key)
+	assert.NoError(t, err)
+	assert.NotNil(t, enc)
+
+	plaintext := []byte("secret-token-to-encrypt")
+	ciphertext, err := enc.Encrypt(plaintext)
+	assert.NoError(t, err)
+	assert.NotEqual(t, plaintext, ciphertext)
+
+	decrypted, err := enc.Decrypt(ciphertext)
+	assert.NoError(t, err)
+	assert.Equal(t, plaintext, decrypted)
+
+	// 3. Short ciphertext error
+	_, err = enc.Decrypt([]byte("short"))
+	assert.Error(t, err)
+
+	// 4. Corrupted ciphertext error
+	ciphertext[len(ciphertext)-1] ^= 0xFF
+	_, err = enc.Decrypt(ciphertext)
+	assert.Error(t, err)
+}
+

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/tonysanchez64/diagram2iac/internal/crypto"
 	"github.com/tonysanchez64/diagram2iac/internal/database"
 	"github.com/tonysanchez64/diagram2iac/internal/database/models"
 	"github.com/tonysanchez64/diagram2iac/internal/domain"
@@ -12,17 +13,22 @@ import (
 )
 
 type GormTargetRepo struct {
-	db *gorm.DB
+	db        *gorm.DB
+	encryptor crypto.Encryptor
 }
 
-func NewGormTargetRepo(db *gorm.DB) *GormTargetRepo {
+func NewGormTargetRepo(db *gorm.DB, encryptor crypto.Encryptor) *GormTargetRepo {
 	return &GormTargetRepo{
-		db: db,
+		db:        db,
+		encryptor: encryptor,
 	}
 }
 
 func (r *GormTargetRepo) Create(ctx context.Context, target *domain.Target) error {
-	entity := toEntityTarget(target)
+	entity, err := toEntityTarget(target, r.encryptor)
+	if err != nil {
+		return fmt.Errorf("GormTargetRepo.Create - error preparing target: %w", err)
+	}
 	if err := r.db.WithContext(ctx).Create(entity).Error; err != nil {
 		return fmt.Errorf("GormTargetRepo.Create - error creating target: %w", err)
 	}
@@ -40,7 +46,7 @@ func (r *GormTargetRepo) GetByID(ctx context.Context, id uint) (*domain.Target, 
 		}
 		return nil, fmt.Errorf("GormTargetRepo.GetByID - error getting target: %w", err)
 	}
-	target, err := toDomainTarget(&entity)
+	target, err := toDomainTarget(&entity, r.encryptor)
 	if err != nil {
 		return nil, fmt.Errorf("GormTargetRepo.GetByID - error mapping target: %w", err)
 	}
@@ -48,7 +54,10 @@ func (r *GormTargetRepo) GetByID(ctx context.Context, id uint) (*domain.Target, 
 }
 
 func (r *GormTargetRepo) Update(ctx context.Context, target *domain.Target) error {
-	entity := toEntityTarget(target)
+	entity, err := toEntityTarget(target, r.encryptor)
+	if err != nil {
+		return fmt.Errorf("GormTargetRepo.Update - error preparing target: %w", err)
+	}
 	if err := r.db.WithContext(ctx).Save(entity).Error; err != nil {
 		return fmt.Errorf("GormTargetRepo.Update - error updating target: %w", err)
 	}
@@ -80,7 +89,7 @@ func (r *GormTargetRepo) List(ctx context.Context, page, limit int) ([]*domain.T
 
 	targets := make([]*domain.Target, len(entities))
 	for i, e := range entities {
-		target, err := toDomainTarget(&e)
+		target, err := toDomainTarget(&e, r.encryptor)
 		if err != nil {
 			return nil, 0, fmt.Errorf("GormTargetRepo.List - error mapping target: %w", err)
 		}

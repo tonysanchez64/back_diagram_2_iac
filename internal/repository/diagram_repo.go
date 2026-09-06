@@ -33,22 +33,22 @@ func (r *GormDiagramRepo) CreateDiagram(ctx context.Context, diagram *domain.Dia
 	return nil
 }
 
-func (r *GormDiagramRepo) GetDiagramByID(ctx context.Context, id string) (*domain.Diagram, error) {
+func (r *GormDiagramRepo) GetDiagramByID(ctx context.Context, id uint) (*domain.Diagram, error) {
 	var entity models.DiagramModel
 	if err := r.db.WithContext(ctx).First(&entity, id).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, fmt.Errorf("GormDiagramRepo.GetDiagramByID - %w: %s", domain.ErrNotFound, id)
+			return nil, fmt.Errorf("GormDiagramRepo.GetDiagramByID - %w: %d", domain.ErrNotFound, id)
 		}
 		return nil, fmt.Errorf("GormDiagramRepo.GetDiagramByID - error getting diagram: %w", err)
 	}
 	return toDomainDiagram(&entity), nil
 }
 
-func (r *GormDiagramRepo) GetDiagramByIDForUpdate(ctx context.Context, id string) (*domain.Diagram, error) {
+func (r *GormDiagramRepo) GetDiagramByIDForUpdate(ctx context.Context, id uint) (*domain.Diagram, error) {
 	var entity models.DiagramModel
 	if err := r.db.WithContext(ctx).Clauses(clause.Locking{Strength: "UPDATE"}).First(&entity, id).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, fmt.Errorf("GormDiagramRepo.GetDiagramByIDForUpdate - %w: %s", domain.ErrNotFound, id)
+			return nil, fmt.Errorf("GormDiagramRepo.GetDiagramByIDForUpdate - %w: %d", domain.ErrNotFound, id)
 		}
 		return nil, fmt.Errorf("GormDiagramRepo.GetDiagramByIDForUpdate - error getting diagram for update: %w", err)
 	}
@@ -64,11 +64,11 @@ func (r *GormDiagramRepo) UpdateDiagram(ctx context.Context, diagram *domain.Dia
 	return nil
 }
 
-func (r *GormDiagramRepo) DeleteDiagram(ctx context.Context, id string) error {
+func (r *GormDiagramRepo) DeleteDiagram(ctx context.Context, id uint) error {
 	var entity models.DiagramModel
 	if err := r.db.WithContext(ctx).First(&entity, id).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return fmt.Errorf("GormDiagramRepo.DeleteDiagram - %w: %s", domain.ErrNotFound, id)
+			return fmt.Errorf("GormDiagramRepo.DeleteDiagram - %w: %d", domain.ErrNotFound, id)
 		}
 		return fmt.Errorf("GormDiagramRepo.DeleteDiagram - error getting diagram: %w", err)
 	}

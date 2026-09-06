@@ -9,9 +9,9 @@ import (
 
 type TargetRepository interface {
 	CreateTarget(ctx context.Context, target *domain.Target) error
-	GetTargetByID(ctx context.Context, id string) (*domain.Target, error)
+	GetTargetByID(ctx context.Context, id uint) (*domain.Target, error)
 	UpdateTarget(ctx context.Context, target *domain.Target) error
-	DeleteTarget(ctx context.Context, id string) error
+	DeleteTarget(ctx context.Context, id uint) error
 	ListTargets(ctx context.Context, page, limit int) ([]*domain.Target, int64, error)
 }
 
@@ -41,7 +41,7 @@ func (s *TargetService) CreateTarget(ctx context.Context, target *domain.Target)
 	return target, nil
 }
 
-func (s *TargetService) GetTargetByID(ctx context.Context, id string) (*domain.Target, error) {
+func (s *TargetService) GetTargetByID(ctx context.Context, id uint) (*domain.Target, error) {
 	target, err := s.targetRepo.GetTargetByID(ctx, id)
 	if err != nil {
 		return nil, fmt.Errorf("TargetService.GetTargetByID - %w", err)
@@ -49,7 +49,7 @@ func (s *TargetService) GetTargetByID(ctx context.Context, id string) (*domain.T
 	return target, nil
 }
 
-func (s *TargetService) UpdateTarget(ctx context.Context, id string, name *string) (*domain.Target, error) {
+func (s *TargetService) UpdateTarget(ctx context.Context, id uint, name *string) (*domain.Target, error) {
 	target, err := s.targetRepo.GetTargetByID(ctx, id)
 	if err != nil {
 		return nil, fmt.Errorf("TargetService.UpdateTarget - error retrieving target: %w", err)
@@ -66,7 +66,7 @@ func (s *TargetService) UpdateTarget(ctx context.Context, id string, name *strin
 	return target, nil
 }
 
-func (s *TargetService) RotateCredentials(ctx context.Context, id string, creds domain.Credentials) (*domain.Target, error) {
+func (s *TargetService) RotateCredentials(ctx context.Context, id uint, creds domain.Credentials) (*domain.Target, error) {
 	target, err := s.targetRepo.GetTargetByID(ctx, id)
 	if err != nil {
 		return nil, fmt.Errorf("TargetService.RotateCredentials - error retrieving target: %w", err)
@@ -83,7 +83,7 @@ func (s *TargetService) RotateCredentials(ctx context.Context, id string, creds 
 	return target, nil
 }
 
-func (s *TargetService) DeleteTarget(ctx context.Context, id string) error {
+func (s *TargetService) DeleteTarget(ctx context.Context, id uint) error {
 	if err := s.targetRepo.DeleteTarget(ctx, id); err != nil {
 		return fmt.Errorf("TargetService.DeleteTarget - %w", err)
 	}

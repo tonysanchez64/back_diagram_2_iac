@@ -32,11 +32,11 @@ func (r *GormTargetRepo) CreateTarget(ctx context.Context, target *domain.Target
 	return nil
 }
 
-func (r *GormTargetRepo) GetTargetByID(ctx context.Context, id string) (*domain.Target, error) {
+func (r *GormTargetRepo) GetTargetByID(ctx context.Context, id uint) (*domain.Target, error) {
 	var entity models.TargetModel
 	if err := r.db.WithContext(ctx).First(&entity, id).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, fmt.Errorf("GormTargetRepo.GetTargetByID - %w: %s", domain.ErrNotFound, id)
+			return nil, fmt.Errorf("GormTargetRepo.GetTargetByID - %w: %d", domain.ErrNotFound, id)
 		}
 		return nil, fmt.Errorf("GormTargetRepo.GetTargetByID - error getting target: %w", err)
 	}
@@ -55,13 +55,13 @@ func (r *GormTargetRepo) UpdateTarget(ctx context.Context, target *domain.Target
 	return nil
 }
 
-func (r *GormTargetRepo) DeleteTarget(ctx context.Context, id string) error {
+func (r *GormTargetRepo) DeleteTarget(ctx context.Context, id uint) error {
 	result := r.db.WithContext(ctx).Delete(&models.TargetModel{}, id)
 	if result.Error != nil {
 		return fmt.Errorf("GormTargetRepo.DeleteTarget - error deleting target: %w", result.Error)
 	}
 	if result.RowsAffected == 0 {
-		return fmt.Errorf("GormTargetRepo.DeleteTarget - %w: %s", domain.ErrNotFound, id)
+		return fmt.Errorf("GormTargetRepo.DeleteTarget - %w: %d", domain.ErrNotFound, id)
 	}
 	return nil
 }

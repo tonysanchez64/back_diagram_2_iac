@@ -11,6 +11,7 @@ type DeploymentModel struct {
 	Diagram      *DiagramModel      `gorm:"foreignKey:DiagramID;references:ID"`
 	TargetID     uint             `gorm:"column:target_id;not null"`
 	Target       *TargetModel       `gorm:"foreignKey:TargetID;references:ID"`
+	ProviderID   string             `gorm:"column:provider_id;not null"`
 	Status       domain.DeploymentStatus `gorm:"column:status;type:varchar(255);not null"`
 	StatusReason string             `gorm:"column:status_reason;type:text"`
 }

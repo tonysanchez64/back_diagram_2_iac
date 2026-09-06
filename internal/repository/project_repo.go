@@ -32,11 +32,11 @@ func (r *GormProjectRepo) CreateProject(ctx context.Context, project *domain.Pro
 	return nil
 }
 
-func (r *GormProjectRepo) GetProjectByID(ctx context.Context, id string) (*domain.Project, error) {
+func (r *GormProjectRepo) GetProjectByID(ctx context.Context, id uint) (*domain.Project, error) {
 	var entity models.ProjectModel
 	if err := r.db.WithContext(ctx).First(&entity, id).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, fmt.Errorf("GormProjectRepo.GetProjectByID - %w: %s", domain.ErrNotFound, id)
+			return nil, fmt.Errorf("GormProjectRepo.GetProjectByID - %w: %d", domain.ErrNotFound, id)
 		}
 		return nil, fmt.Errorf("GormProjectRepo.GetProjectByID - error getting project: %w", err)
 	}
@@ -52,11 +52,11 @@ func (r *GormProjectRepo) UpdateProject(ctx context.Context, project *domain.Pro
 	return nil
 }
 
-func (r *GormProjectRepo) DeleteProject(ctx context.Context, id string) error {
+func (r *GormProjectRepo) DeleteProject(ctx context.Context, id uint) error {
 	var entity models.ProjectModel
 	if err := r.db.WithContext(ctx).First(&entity, id).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return fmt.Errorf("GormProjectRepo.DeleteProject - %w: %s", domain.ErrNotFound, id)
+			return fmt.Errorf("GormProjectRepo.DeleteProject - %w: %d", domain.ErrNotFound, id)
 		}
 		return fmt.Errorf("GormProjectRepo.DeleteProject - error getting project: %w", err)
 	}

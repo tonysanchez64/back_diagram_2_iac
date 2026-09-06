@@ -14,9 +14,9 @@ import (
 
 type ProjectService interface {
 	CreateProject(ctx context.Context, project *domain.Project) (*domain.Project, error)
-	GetProjectByID(ctx context.Context, id string) (*domain.Project, error)
+	GetProjectByID(ctx context.Context, id uint) (*domain.Project, error)
 	UpdateProjectMetadata(ctx context.Context, id uint, name *string, description *string) (*domain.Project, error)
-	DeleteProject(ctx context.Context, id string) error
+	DeleteProject(ctx context.Context, id uint) error
 	ListProjects(ctx context.Context, page, limit int) ([]*domain.Project, int64, error)
 }
 
@@ -79,16 +79,21 @@ func (h *ProjectHandler) CreateProject(c *gin.Context) {
 // @Failure 500 {object} map[string]string
 // @Router /projects/{project_id} [get]
 func (h *ProjectHandler) GetProjectByID(c *gin.Context) {
-	id := c.Param("project_id")
+	idStr := c.Param("project_id")
 	ctx := c.Request.Context()
-	project, err := h.projectService.GetProjectByID(ctx, id)
+	projectID, err := strconv.ParseUint(idStr, 10, 32)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid project ID"})
+		return
+	}
+	project, err := h.projectService.GetProjectByID(ctx, uint(projectID))
 	if err != nil {
 		if errors.Is(err, domain.ErrNotFound) {
-			h.logger.Warn("Project not found", slog.String("project_id", id), slog.String("error", err.Error()))
+			h.logger.Warn("Project not found", slog.Uint64("project_id", projectID), slog.String("error", err.Error()))
 			c.JSON(http.StatusNotFound, gin.H{"error": "Project not found"})
 			return
 		}
-		h.logger.Error("Failed to get project", slog.String("project_id", id), slog.String("error", err.Error()))
+		h.logger.Error("Failed to get project", slog.Uint64("project_id", projectID), slog.String("error", err.Error()))
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "An unexpected error occurred"})
 		return
 	}
@@ -149,20 +154,25 @@ func (h *ProjectHandler) UpdateProjectMetadata(c *gin.Context) {
 // @Failure 500 {object} map[string]string
 // @Router /projects/{project_id} [delete]
 func (h *ProjectHandler) DeleteProject(c *gin.Context) {
-	id := c.Param("project_id")
+	idStr := c.Param("project_id")
 	ctx := c.Request.Context()
-	if err := h.projectService.DeleteProject(ctx, id); err != nil {
+	projectID, err := strconv.ParseUint(idStr, 10, 32)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid project ID"})
+		return
+	}
+	if err := h.projectService.DeleteProject(ctx, uint(projectID)); err != nil {
 		if errors.Is(err, domain.ErrNotFound) {
-			h.logger.Warn("Project not found for deletion", slog.String("project_id", id), slog.String("error", err.Error()))
+			h.logger.Warn("Project not found for deletion", slog.Uint64("project_id", projectID), slog.String("error", err.Error()))
 			c.JSON(http.StatusNotFound, gin.H{"error": "Project not found"})
 			return
 		}
-		h.logger.Error("Failed to delete project", slog.String("project_id", id), slog.String("error", err.Error()))
+		h.logger.Error("Failed to delete project", slog.Uint64("project_id", projectID), slog.String("error", err.Error()))
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "An unexpected error occurred"})
 		return
 	}
 
-	h.logger.Info("Project deleted successfully", slog.String("project_id", id))
+	h.logger.Info("Project deleted successfully", slog.Uint64("project_id", projectID))
 
 	c.JSON(http.StatusNoContent, gin.H{})
 }

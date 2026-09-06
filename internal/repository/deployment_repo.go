@@ -32,23 +32,45 @@ func (r *GormDeploymentRepo) CreateDeployment(ctx context.Context, deployment *d
 	return nil
 }
 
-func (r *GormDeploymentRepo) GetDeploymentByID(ctx context.Context, id string) (*domain.Deployment, error) {
+func (r *GormDeploymentRepo) GetDeploymentByID(ctx context.Context, id uint) (*domain.Deployment, error) {
 	var entity models.DeploymentModel
 	if err := r.db.WithContext(ctx).First(&entity, id).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, fmt.Errorf("GormDeploymentRepo.GetDeploymentByID - %w: %s", domain.ErrNotFound, id)
+			return nil, fmt.Errorf("GormDeploymentRepo.GetDeploymentByID - %w: %d", domain.ErrNotFound, id)
 		}
 		return nil, fmt.Errorf("GormDeploymentRepo.GetDeploymentByID - error getting deployment: %w", err)
 	}
 	return toDomainDeployment(&entity), nil
 }
 
-func (r *GormDeploymentRepo) UpdateDeployment(ctx context.Context, deployment *domain.Deployment) error {
-	entity := toEntityDeployment(deployment)
-	if err := r.db.WithContext(ctx).Save(entity).Error; err != nil {
-		return fmt.Errorf("GormDeploymentRepo.UpdateDeployment - error updating deployment: %w", err)
+func (r *GormDeploymentRepo) UpdateStatus(ctx context.Context, id uint, status domain.DeploymentStatus, reason string) error {
+	updates := map[string]interface{}{
+		"status":        status,
+		"status_reason": reason,
 	}
-	deployment.UpdatedAt = entity.UpdatedAt
+	result := r.db.WithContext(ctx).Model(&models.DeploymentModel{}).Where("id = ?", id).Updates(updates)
+	if result.Error != nil {
+		return fmt.Errorf("GormDeploymentRepo.UpdateStatus - error updating deployment status: %w", result.Error)
+	}
+	if result.RowsAffected == 0 {
+		return fmt.Errorf("GormDeploymentRepo.UpdateStatus - %w: deployment with ID %d not found", domain.ErrNotFound, id)
+	}
+	return nil
+}
+
+func (r *GormDeploymentRepo) UpdateExecutionDetails(ctx context.Context, id uint, providerID string, status domain.DeploymentStatus, reason string) error {
+	updates := map[string]interface{}{
+		"provider_id":   providerID,
+		"status":        status,
+		"status_reason": reason,
+	}
+	result := r.db.WithContext(ctx).Model(&models.DeploymentModel{}).Where("id = ?", id).Updates(updates)
+	if result.Error != nil {
+		return fmt.Errorf("GormDeploymentRepo.UpdateExecutionDetails - error updating deployment status: %w", result.Error)
+	}
+	if result.RowsAffected == 0 {
+		return fmt.Errorf("GormDeploymentRepo.UpdateExecutionDetails - %w: deployment with ID %d not found", domain.ErrNotFound, id)
+	}
 	return nil
 }
 

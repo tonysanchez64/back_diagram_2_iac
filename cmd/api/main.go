@@ -17,6 +17,8 @@ import (
 	"github.com/tonysanchez64/diagram2iac/internal/config"
 	"github.com/tonysanchez64/diagram2iac/internal/crypto"
 	"github.com/tonysanchez64/diagram2iac/internal/database"
+	"github.com/tonysanchez64/diagram2iac/internal/deployer"
+	"github.com/tonysanchez64/diagram2iac/internal/deployer/aws"
 	"github.com/tonysanchez64/diagram2iac/internal/engine/validator"
 	"github.com/tonysanchez64/diagram2iac/internal/engine/validator/provider/static"
 	"github.com/tonysanchez64/diagram2iac/internal/handlers"
@@ -46,7 +48,7 @@ func main() {
 	db := database.InitDB(cfg, log)
 
 	// Initialize Repositories
-	projectRepo, diagramRepo, targetRepo := initRepositories(db)
+	projectRepo, diagramRepo, targetRepo, deploymentRepo := initRepositories(db)
 
 	// Initialize Rule Provider
 	ruleProvider := setupRuleProvider()
@@ -54,11 +56,15 @@ func main() {
 	// Initialize Validator
 	validator := validator.NewValidationEngine(ruleProvider)
 
+	// Initialize Deployer Router
+	awsDeployer := aws.NewAwsCfnDeployer()
+	deployerRouter := deployer.NewDeployerRouter(awsDeployer)
+
 	// Initialize Services
-	projectService, diagramService, targetService := initServices(projectRepo, diagramRepo, targetRepo, validator)
+	projectService, diagramService, targetService, deploymentService := initServices(projectRepo, diagramRepo, targetRepo, deploymentRepo, deployerRouter, validator, log)
 
 	// Initialize Handlers passing injected logger
-	projectHandler, diagramHandler, targetHandler := initHandlers(projectService, diagramService, targetService, log)
+	projectHandler, diagramHandler, targetHandler, deploymentHandler := initHandlers(projectService, diagramService, targetService, deploymentService, log)
 
 	// Create Gin Router and define Routes
 	r := gin.Default()
@@ -70,7 +76,7 @@ func main() {
 		AllowCredentials: true,
 		MaxAge:           12 * time.Hour,
 	}))
-	setupRoutes(r, projectHandler, diagramHandler, targetHandler)
+	setupRoutes(r, projectHandler, diagramHandler, targetHandler, deploymentHandler)
 
 	// Configure HTTP Server
 	srv := &http.Server{
@@ -111,32 +117,35 @@ func main() {
 	log.Info("👋 Server exiting")
 }
 
-// initRepositories instantiates repositories for projects, diagrams, and targets.
-func initRepositories(db *gorm.DB) (*repository.GormProjectRepo, *repository.GormDiagramRepo, *repository.GormTargetRepo) {
+// initRepositories instantiates repositories for projects, diagrams, targets, and deployments.
+func initRepositories(db *gorm.DB) (*repository.GormProjectRepo, *repository.GormDiagramRepo, *repository.GormTargetRepo, *repository.GormDeploymentRepo) {
 	projectRepo := repository.NewGormProjectRepo(db)
 	diagramRepo := repository.NewGormDiagramRepo(db)
 	targetRepo := repository.NewGormTargetRepo(db)
-	return projectRepo, diagramRepo, targetRepo
+	deploymentRepo := repository.NewGormDeploymentRepo(db)
+	return projectRepo, diagramRepo, targetRepo, deploymentRepo
 }
 
 // initServices instantiates services using repositories.
-func initServices(projectRepo services.ProjectRepository, diagramRepo services.DiagramRepository, targetRepo services.TargetRepository, diagramValidator services.DiagramValidator) (*services.ProjectService, *services.DiagramService, *services.TargetService) {
+func initServices(projectRepo services.ProjectRepository, diagramRepo services.DiagramRepository, targetRepo services.TargetRepository, deploymentRepo services.DeploymentRepository, deployerFactory services.DeployerFactory, diagramValidator services.DiagramValidator, log *slog.Logger) (*services.ProjectService, *services.DiagramService, *services.TargetService, *services.DeploymentService) {
 	projectService := services.NewProjectService(projectRepo)
 	targetService := services.NewTargetService(targetRepo)
 	diagramService := services.NewDiagramService(diagramRepo, projectService, targetService, diagramValidator)
-	return projectService, diagramService, targetService
+	deploymentService := services.NewDeploymentService(deploymentRepo, deployerFactory, diagramService, targetService, log)
+	return projectService, diagramService, targetService, deploymentService
 }
 
 // initHandlers instantiates handlers using services and injected logger.
-func initHandlers(projectService handlers.ProjectService, diagramService handlers.DiagramService, targetService handlers.TargetService, log *slog.Logger) (*handlers.ProjectHandler, *handlers.DiagramHandler, *handlers.TargetHandler) {
+func initHandlers(projectService handlers.ProjectService, diagramService handlers.DiagramService, targetService handlers.TargetService, deploymentService handlers.DeploymentService, log *slog.Logger) (*handlers.ProjectHandler, *handlers.DiagramHandler, *handlers.TargetHandler, *handlers.DeploymentHandler) {
 	projectHandler := handlers.NewProjectHandler(projectService, log)
 	diagramHandler := handlers.NewDiagramHandler(diagramService, log)
 	targetHandler := handlers.NewTargetHandler(targetService, log)
-	return projectHandler, diagramHandler, targetHandler
+	deploymentHandler := handlers.NewDeploymentHandler(deploymentService, log)
+	return projectHandler, diagramHandler, targetHandler, deploymentHandler
 }
 
 // setupRoutes maps routes groups to their handlers.
-func setupRoutes(r *gin.Engine, projectHandler *handlers.ProjectHandler, diagramHandler *handlers.DiagramHandler, targetHandler *handlers.TargetHandler) {
+func setupRoutes(r *gin.Engine, projectHandler *handlers.ProjectHandler, diagramHandler *handlers.DiagramHandler, targetHandler *handlers.TargetHandler, deploymentHandler *handlers.DeploymentHandler) {
 	// Register Swagger UI handler at /swagger/*any
 	r.GET("/swagger/*any", ginSwagger.WrapHandler(swaggerFiles.Handler))
 
@@ -173,6 +182,18 @@ func setupRoutes(r *gin.Engine, projectHandler *handlers.ProjectHandler, diagram
 			targets.PUT("/:id", targetHandler.UpdateTarget)                         // PUT /api/v1/targets/:id
 			targets.POST("/:id/rotate-credentials", targetHandler.RotateCredentials) // POST /api/v1/targets/:id/rotate-credentials
 			targets.DELETE("/:id", targetHandler.DeleteTarget)                      // DELETE /api/v1/targets/:id
+		}
+
+		// Deployment Routes
+		deployments := api.Group("/projects/:project_id/diagrams/:diagram_id/deployments")
+		{
+			deployments.POST("", deploymentHandler.Deploy)                                  // POST /api/v1/projects/:project_id/diagrams/:diagram_id/deployments
+			deployments.GET("", deploymentHandler.ListDeploymentsByDiagramID)               // GET /api/v1/projects/:project_id/diagrams/:diagram_id/deployments
+			deployments.GET("/:deployment_id", deploymentHandler.GetDeploymentByID)        // GET /api/v1/projects/:project_id/diagrams/:diagram_id/deployments/:deployment_id
+			deployments.GET("/:deployment_id/status", deploymentHandler.SyncStatus)         // GET /api/v1/projects/:project_id/diagrams/:diagram_id/deployments/:deployment_id/status
+			deployments.POST("/:deployment_id/cancel", deploymentHandler.Cancel)            // POST /api/v1/projects/:project_id/diagrams/:diagram_id/deployments/:deployment_id/cancel
+			deployments.POST("/:deployment_id/destroy", deploymentHandler.Destroy)          // POST /api/v1/projects/:project_id/diagrams/:diagram_id/deployments/:deployment_id/destroy
+			deployments.GET("/:deployment_id/logs", deploymentHandler.Logs)                 // GET /api/v1/projects/:project_id/diagrams/:diagram_id/deployments/:deployment_id/logs
 		}
 	}
 }

@@ -67,7 +67,7 @@ func TestProjectService_GetProjectByID(t *testing.T) {
 	ctx := context.Background()
 
 	// Try to get non-existing
-	_, err := service.GetProjectByID(ctx, "999")
+	_, err := service.GetProjectByID(ctx, 999)
 	assert.ErrorIs(t, err, domain.ErrNotFound)
 
 	// Create one
@@ -79,7 +79,7 @@ func TestProjectService_GetProjectByID(t *testing.T) {
 	assert.NoError(t, err)
 
 	// Retrieve it
-	retrieved, err := service.GetProjectByID(ctx, fmt.Sprintf("%d", project.ID))
+	retrieved, err := service.GetProjectByID(ctx, project.ID)
 	assert.NoError(t, err)
 	assert.Equal(t, project.ID, retrieved.ID)
 	assert.Equal(t, "Retrieve Project", retrieved.Name)
@@ -149,7 +149,7 @@ func TestProjectService_DeleteProject(t *testing.T) {
 	assert.NoError(t, err)
 
 	// Delete it
-	err = service.DeleteProject(ctx, fmt.Sprintf("%d", project.ID))
+	err = service.DeleteProject(ctx, project.ID)
 	assert.NoError(t, err)
 
 	// Check it is deleted (GORM soft deletes, so checking First fails)
@@ -169,7 +169,7 @@ func TestProjectService_DeleteProject(t *testing.T) {
 	assert.Equal(t, int64(2), count)
 
 	// Delete non-existing
-	err = service.DeleteProject(ctx, "999")
+	err = service.DeleteProject(ctx, 999)
 	assert.ErrorIs(t, err, domain.ErrNotFound)
 }
 

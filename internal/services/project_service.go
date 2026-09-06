@@ -9,9 +9,9 @@ import (
 
 type ProjectRepository interface {
 	CreateProject(ctx context.Context, project *domain.Project) error
-	GetProjectByID(ctx context.Context, id string) (*domain.Project, error)
+	GetProjectByID(ctx context.Context, id uint) (*domain.Project, error)
 	UpdateProject(ctx context.Context, project *domain.Project) error
-	DeleteProject(ctx context.Context, id string) error
+	DeleteProject(ctx context.Context, id uint) error
 	ListProjects(ctx context.Context, page, limit int) ([]*domain.Project, int64, error)
 }
 
@@ -32,7 +32,7 @@ func (s *ProjectService) CreateProject(ctx context.Context, project *domain.Proj
 	return project, nil
 }
 
-func (s *ProjectService) GetProjectByID(ctx context.Context, id string) (*domain.Project, error) {
+func (s *ProjectService) GetProjectByID(ctx context.Context, id uint) (*domain.Project, error) {
 	project, err := s.projectRepo.GetProjectByID(ctx, id)
 	if err != nil {
 		return nil, fmt.Errorf("ProjectService.GetProjectByID - error getting project: %w", err)
@@ -41,7 +41,7 @@ func (s *ProjectService) GetProjectByID(ctx context.Context, id string) (*domain
 }
 
 func (s *ProjectService) UpdateProjectMetadata(ctx context.Context, id uint, name *string, description *string) (*domain.Project, error) {
-	existing, err := s.projectRepo.GetProjectByID(ctx, fmt.Sprintf("%d", id))
+	existing, err := s.projectRepo.GetProjectByID(ctx, id)
 	if err != nil {
 		return nil, fmt.Errorf("ProjectService.UpdateProjectMetadata - error getting project: %w", err)
 	}
@@ -56,7 +56,7 @@ func (s *ProjectService) UpdateProjectMetadata(ctx context.Context, id uint, nam
 	return existing, nil
 }
 
-func (s *ProjectService) DeleteProject(ctx context.Context, id string) error {
+func (s *ProjectService) DeleteProject(ctx context.Context, id uint) error {
 	if err := s.projectRepo.DeleteProject(ctx, id); err != nil {
 		return fmt.Errorf("ProjectService.DeleteProject - error deleting project: %w", err)
 	}

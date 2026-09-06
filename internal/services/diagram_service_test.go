@@ -2,7 +2,6 @@ package services_test
 
 import (
 	"context"
-	"fmt"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -83,7 +82,7 @@ func TestDiagramService_GetDiagramByID(t *testing.T) {
 	ctx := context.Background()
 
 	// Retrieve non-existing
-	_, err := service.GetDiagramByID(ctx, "999", 1)
+	_, err := service.GetDiagramByID(ctx, 999, 1)
 	assert.ErrorIs(t, err, domain.ErrNotFound)
 
 	// Create one
@@ -96,13 +95,13 @@ func TestDiagramService_GetDiagramByID(t *testing.T) {
 	assert.NoError(t, err)
 
 	// Retrieve correct association
-	retrieved, err := service.GetDiagramByID(ctx, fmt.Sprintf("%d", diagram.ID), 1)
+	retrieved, err := service.GetDiagramByID(ctx, diagram.ID, 1)
 	assert.NoError(t, err)
 	assert.Equal(t, diagram.ID, retrieved.ID)
 	assert.Equal(t, "Retrieve Diagram", retrieved.Name)
 
 	// Retrieve incorrect association (IDOR)
-	_, err = service.GetDiagramByID(ctx, fmt.Sprintf("%d", diagram.ID), 2)
+	_, err = service.GetDiagramByID(ctx, diagram.ID, 2)
 	assert.ErrorIs(t, err, domain.ErrAccessDenied)
 }
 
@@ -162,11 +161,11 @@ func TestDiagramService_DeleteDiagram(t *testing.T) {
 	assert.NoError(t, err)
 
 	// Delete - incorrect association (IDOR)
-	err = service.DeleteDiagram(ctx, fmt.Sprintf("%d", diagram.ID), 2)
+	err = service.DeleteDiagram(ctx, diagram.ID, 2)
 	assert.ErrorIs(t, err, domain.ErrAccessDenied)
 
 	// Delete - correct association
-	err = service.DeleteDiagram(ctx, fmt.Sprintf("%d", diagram.ID), 1)
+	err = service.DeleteDiagram(ctx, diagram.ID, 1)
 	assert.NoError(t, err)
 
 	// Check it is deleted (GORM soft delete)
@@ -175,7 +174,7 @@ func TestDiagramService_DeleteDiagram(t *testing.T) {
 	assert.Error(t, err)
 
 	// Delete non-existing
-	err = service.DeleteDiagram(ctx, "999", 1)
+	err = service.DeleteDiagram(ctx, 999, 1)
 	assert.ErrorIs(t, err, domain.ErrNotFound)
 }
 
@@ -459,6 +458,6 @@ func TestDiagramService_StatusLocking_ValidatingAndDeploying(t *testing.T) {
 	assert.ErrorIs(t, err, domain.ErrInvalidStatusTransition)
 
 	// Attempt to delete diagram while VALIDATING should fail
-	err = service.DeleteDiagram(ctx, fmt.Sprintf("%d", diagram.ID), project.ID)
+	err = service.DeleteDiagram(ctx, diagram.ID, project.ID)
 	assert.ErrorIs(t, err, domain.ErrInvalidStatusTransition)
 }

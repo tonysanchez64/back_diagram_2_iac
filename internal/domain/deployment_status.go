@@ -7,17 +7,19 @@ import (
 type DeploymentStatus string
 
 const (
-	DeploymentStatusPending   DeploymentStatus = "PENDING"
-	DeploymentStatusRunning   DeploymentStatus = "RUNNING"
-	DeploymentStatusSuccess   DeploymentStatus = "SUCCESS"
-	DeploymentStatusFailed    DeploymentStatus = "FAILED"
-	DeploymentStatusCancelled DeploymentStatus = "CANCELLED"
-	DeploymentStatusUnknown   DeploymentStatus = "UNKNOWN"
+	DeploymentStatusPending    DeploymentStatus = "PENDING"
+	DeploymentStatusRunning    DeploymentStatus = "RUNNING"
+	DeploymentStatusSuccess    DeploymentStatus = "SUCCESS"
+	DeploymentStatusDestroying DeploymentStatus = "DESTROYING"
+	DeploymentStatusDestroyed  DeploymentStatus = "DESTROYED"
+	DeploymentStatusFailed     DeploymentStatus = "FAILED"
+	DeploymentStatusCancelled  DeploymentStatus = "CANCELLED"
+	DeploymentStatusUnknown    DeploymentStatus = "UNKNOWN"
 )
 
 func (d DeploymentStatus) IsValid() bool {
 	switch d {
-	case DeploymentStatusPending, DeploymentStatusRunning, DeploymentStatusSuccess, DeploymentStatusFailed, DeploymentStatusCancelled, DeploymentStatusUnknown:
+	case DeploymentStatusPending, DeploymentStatusRunning, DeploymentStatusSuccess, DeploymentStatusFailed, DeploymentStatusDestroying, DeploymentStatusDestroyed, DeploymentStatusCancelled, DeploymentStatusUnknown:
 		return true
 	default:
 		return false

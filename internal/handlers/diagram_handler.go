@@ -14,9 +14,9 @@ import (
 
 type DiagramService interface {
 	CreateDiagram(ctx context.Context, diagram *domain.Diagram) (*domain.Diagram, error)
-	GetDiagramByID(ctx context.Context, id string, projectID uint) (*domain.Diagram, error)
+	GetDiagramByID(ctx context.Context, id uint, projectID uint) (*domain.Diagram, error)
 	UpdateDiagramMetadata(ctx context.Context, id uint, projectID uint, name *string, targetID *uint) (*domain.Diagram, error)
-	DeleteDiagram(ctx context.Context, id string, projectID uint) error
+	DeleteDiagram(ctx context.Context, id uint, projectID uint) error
 	ListDiagramsByProjectID(ctx context.Context, projectID uint, page, limit int) ([]*domain.Diagram, int64, error)
 	SaveDiagramData(ctx context.Context, id uint, projectID uint, data *domain.DiagramData) (*domain.Diagram, error)
 	ValidateDiagramData(ctx context.Context, id uint, projectID uint, data *domain.DiagramData) (*domain.ValidationResult, error)
@@ -108,15 +108,20 @@ func (h *DiagramHandler) GetDiagramByID(c *gin.Context) {
 		return
 	}
 
-	id := c.Param("diagram_id")
-	Diagram, err := h.DiagramService.GetDiagramByID(ctx, id, uint(projectID))
+	idStr := c.Param("diagram_id")
+	diagramID, err := strconv.ParseUint(idStr, 10, 32)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid diagram ID"})
+		return
+	}
+	Diagram, err := h.DiagramService.GetDiagramByID(ctx, uint(diagramID), uint(projectID))
 	if err != nil {
 		if errors.Is(err, domain.ErrNotFound) || errors.Is(err, domain.ErrAccessDenied) {
-			h.logger.Warn("Diagram not found or access denied", slog.String("diagram_id", id), slog.Uint64("project_id", projectID), slog.String("error", err.Error()))
+			h.logger.Warn("Diagram not found or access denied", slog.Uint64("diagram_id", diagramID), slog.Uint64("project_id", projectID), slog.String("error", err.Error()))
 			c.JSON(http.StatusNotFound, gin.H{"error": "Diagram not found"})
 			return
 		}
-		h.logger.Error("Failed to get diagram", slog.String("diagram_id", id), slog.Uint64("project_id", projectID), slog.String("error", err.Error()))
+		h.logger.Error("Failed to get diagram", slog.Uint64("diagram_id", diagramID), slog.Uint64("project_id", projectID), slog.String("error", err.Error()))
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "An unexpected error occurred"})
 		return
 	}
@@ -196,19 +201,24 @@ func (h *DiagramHandler) DeleteDiagram(c *gin.Context) {
 		return
 	}
 
-	id := c.Param("diagram_id")
-	if err := h.DiagramService.DeleteDiagram(ctx, id, uint(projectID)); err != nil {
+	idStr := c.Param("diagram_id")
+	diagramID, err := strconv.ParseUint(idStr, 10, 32)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid diagram ID"})
+		return
+	}
+	if err := h.DiagramService.DeleteDiagram(ctx, uint(diagramID), uint(projectID)); err != nil {
 		if errors.Is(err, domain.ErrNotFound) || errors.Is(err, domain.ErrAccessDenied) {
-			h.logger.Warn("Diagram not found or access denied for deletion", slog.String("diagram_id", id), slog.Uint64("project_id", projectID), slog.String("error", err.Error()))
+			h.logger.Warn("Diagram not found or access denied for deletion", slog.Uint64("diagram_id", diagramID), slog.Uint64("project_id", projectID), slog.String("error", err.Error()))
 			c.JSON(http.StatusNotFound, gin.H{"error": "Diagram not found"})
 			return
 		}
-		h.logger.Error("Failed to delete diagram", slog.String("diagram_id", id), slog.Uint64("project_id", projectID), slog.String("error", err.Error()))
+		h.logger.Error("Failed to delete diagram", slog.Uint64("diagram_id", diagramID), slog.Uint64("project_id", projectID), slog.String("error", err.Error()))
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "An unexpected error occurred"})
 		return
 	}
 
-	h.logger.Info("Diagram deleted successfully", slog.String("diagram_id", id), slog.Uint64("project_id", projectID))
+	h.logger.Info("Diagram deleted successfully", slog.Uint64("diagram_id", diagramID), slog.Uint64("project_id", projectID))
 
 	c.JSON(http.StatusNoContent, gin.H{})
 }

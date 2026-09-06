@@ -14,22 +14,22 @@ func NewAwsCfnDeployer() *AwsCfnDeployer {
 	return &AwsCfnDeployer{}
 }
 
-func (d *AwsCfnDeployer) Deploy(ctx context.Context, diagram *domain.Diagram, target *domain.Target) error {
-	return nil
+func (d *AwsCfnDeployer) Deploy(ctx context.Context, diagram *domain.Diagram, target *domain.Target) (string, error) {
+	return "", nil
 }
 
-func (d *AwsCfnDeployer) Status(ctx context.Context, deployID string) (domain.DeploymentStatus, error) {
+func (d *AwsCfnDeployer) Status(ctx context.Context, providerID string, target *domain.Target) (domain.DeploymentStatus, error) {
 	return domain.DeploymentStatusPending, nil
 }
 
-func (d *AwsCfnDeployer) Destroy(ctx context.Context, deployID string) error {
+func (d *AwsCfnDeployer) Destroy(ctx context.Context, providerID string, diagram *domain.Diagram, target *domain.Target) error {
 	return nil
 }
 
-func (d *AwsCfnDeployer) Logs(ctx context.Context, deployID string) ([]domain.LogEntry, error) {
+func (d *AwsCfnDeployer) Logs(ctx context.Context, providerID string, target *domain.Target) ([]domain.LogEntry, error) {
 	return nil, nil
 }
 
-func (d *AwsCfnDeployer) Cancel(ctx context.Context, deployID string) error {
+func (d *AwsCfnDeployer) Cancel(ctx context.Context, providerID string, target *domain.Target) error {
 	return nil
 }

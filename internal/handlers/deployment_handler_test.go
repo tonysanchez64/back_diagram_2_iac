@@ -52,7 +52,7 @@ func setupDeploymentTestRouter(t *testing.T) (*gin.Engine, *gorm.DB, *repository
 
 	ctx := context.Background()
 	project := &domain.Project{Name: "Test Project"}
-	err = projectRepo.CreateProject(ctx, project)
+	err = projectRepo.Create(ctx, project)
 	assert.NoError(t, err)
 
 	creds := domain.AwsAccessKeyCredentials{
@@ -62,10 +62,10 @@ func setupDeploymentTestRouter(t *testing.T) (*gin.Engine, *gorm.DB, *repository
 		Region:    "us-east-1",
 	}
 	target, _ := domain.NewTarget("Test Target", domain.ProviderAWS, creds)
-	_ = targetRepo.CreateTarget(ctx, target)
+	_ = targetRepo.Create(ctx, target)
 
 	diagram := &domain.Diagram{Name: "Test Diagram", ProjectID: project.ID, Status: domain.DiagramStatusDraft}
-	err = diagramRepo.CreateDiagram(ctx, diagram)
+	err = diagramRepo.Create(ctx, diagram)
 	assert.NoError(t, err)
 
 	r := gin.New()
@@ -74,8 +74,8 @@ func setupDeploymentTestRouter(t *testing.T) (*gin.Engine, *gorm.DB, *repository
 		diagramDeployments := api.Group("/projects/:project_id/diagrams/:diagram_id/deployments")
 		{
 			diagramDeployments.POST("", deploymentHandler.Deploy)
-			diagramDeployments.GET("", deploymentHandler.ListDeploymentsByDiagramID)
-			diagramDeployments.GET("/:deployment_id", deploymentHandler.GetDeploymentByID)
+			diagramDeployments.GET("", deploymentHandler.ListByDiagramID)
+			diagramDeployments.GET("/:deployment_id", deploymentHandler.GetByID)
 			diagramDeployments.GET("/:deployment_id/status", deploymentHandler.SyncStatus)
 			diagramDeployments.POST("/:deployment_id/cancel", deploymentHandler.Cancel)
 			diagramDeployments.POST("/:deployment_id/destroy", deploymentHandler.Destroy)
@@ -93,18 +93,18 @@ func TestDeploymentHandler_ListDeploymentsByDiagramID_Success(t *testing.T) {
 	// Seed 3 deployments for diagram
 	for i := 1; i <= 3; i++ {
 		d := domain.NewDeployment(diagram.ID, uint(i))
-		err := repo.CreateDeployment(ctx, d)
+		err := repo.Create(ctx, d)
 		assert.NoError(t, err)
 	}
 
 	// Seed 1 deployment for diagram 2
 	diagRepo := repository.NewGormDiagramRepo(db)
 	d2Diag := &domain.Diagram{Name: "Diag 2", ProjectID: project.ID, Status: domain.DiagramStatusDraft}
-	err := diagRepo.CreateDiagram(ctx, d2Diag)
+	err := diagRepo.Create(ctx, d2Diag)
 	assert.NoError(t, err)
 
 	d2 := domain.NewDeployment(d2Diag.ID, 1)
-	err = repo.CreateDeployment(ctx, d2)
+	err = repo.Create(ctx, d2)
 	assert.NoError(t, err)
 
 	url := fmt.Sprintf("/api/v1/projects/%d/diagrams/%d/deployments?page=1&limit=2", project.ID, diagram.ID)
@@ -157,7 +157,7 @@ func TestDeploymentHandler_ListDeploymentsByDiagramID_EmptyList(t *testing.T) {
 
 	diagRepo := repository.NewGormDiagramRepo(db)
 	emptyDiag := &domain.Diagram{Name: "Empty Diag", ProjectID: project.ID, Status: domain.DiagramStatusDraft}
-	err := diagRepo.CreateDiagram(ctx, emptyDiag)
+	err := diagRepo.Create(ctx, emptyDiag)
 	assert.NoError(t, err)
 
 	url := fmt.Sprintf("/api/v1/projects/%d/diagrams/%d/deployments", project.ID, emptyDiag.ID)
@@ -184,7 +184,7 @@ func TestDeploymentHandler_GetDeploymentByID_Success(t *testing.T) {
 
 	d := domain.NewDeployment(diagram.ID, 10)
 	d.StatusReason = "Provisioning resources"
-	err := repo.CreateDeployment(ctx, d)
+	err := repo.Create(ctx, d)
 	assert.NoError(t, err)
 
 	url := fmt.Sprintf("/api/v1/projects/%d/diagrams/%d/deployments/%d", project.ID, diagram.ID, d.ID)
@@ -222,12 +222,12 @@ func TestDeploymentHandler_GetDeploymentByID_DiagramMismatch_IDOR(t *testing.T) 
 
 	diagRepo := repository.NewGormDiagramRepo(db)
 	diagram2 := &domain.Diagram{Name: "Diag 2", ProjectID: project.ID, Status: domain.DiagramStatusDraft}
-	err := diagRepo.CreateDiagram(ctx, diagram2)
+	err := diagRepo.Create(ctx, diagram2)
 	assert.NoError(t, err)
 
 	// Deployment belongs to diagram 1
 	d := domain.NewDeployment(diagram.ID, 10)
-	err = repo.CreateDeployment(ctx, d)
+	err = repo.Create(ctx, d)
 	assert.NoError(t, err)
 
 	// Attempt to access via diagram 2
@@ -335,7 +335,7 @@ func TestDeploymentHandler_SyncStatus_Success(t *testing.T) {
 	d := domain.NewDeployment(diagram.ID, 1)
 	d.Status = domain.DeploymentStatusRunning
 	d.ProviderID = "cfn-123"
-	err := repo.CreateDeployment(ctx, d)
+	err := repo.Create(ctx, d)
 	assert.NoError(t, err)
 
 	url := fmt.Sprintf("/api/v1/projects/%d/diagrams/%d/deployments/%d/status", project.ID, diagram.ID, d.ID)
@@ -371,7 +371,7 @@ func TestDeploymentHandler_Cancel_Success(t *testing.T) {
 	d := domain.NewDeployment(diagram.ID, 1)
 	d.Status = domain.DeploymentStatusRunning
 	d.ProviderID = "cfn-123"
-	err := repo.CreateDeployment(ctx, d)
+	err := repo.Create(ctx, d)
 	assert.NoError(t, err)
 
 	url := fmt.Sprintf("/api/v1/projects/%d/diagrams/%d/deployments/%d/cancel", project.ID, diagram.ID, d.ID)
@@ -394,7 +394,7 @@ func TestDeploymentHandler_Cancel_InvalidState(t *testing.T) {
 
 	d := domain.NewDeployment(diagram.ID, 1)
 	d.Status = domain.DeploymentStatusCancelled
-	err := repo.CreateDeployment(ctx, d)
+	err := repo.Create(ctx, d)
 	assert.NoError(t, err)
 
 	url := fmt.Sprintf("/api/v1/projects/%d/diagrams/%d/deployments/%d/cancel", project.ID, diagram.ID, d.ID)
@@ -425,7 +425,7 @@ func TestDeploymentHandler_Destroy_Success(t *testing.T) {
 	d := domain.NewDeployment(diagram.ID, 1)
 	d.Status = domain.DeploymentStatusSuccess
 	d.ProviderID = "cfn-123"
-	err := repo.CreateDeployment(ctx, d)
+	err := repo.Create(ctx, d)
 	assert.NoError(t, err)
 
 	url := fmt.Sprintf("/api/v1/projects/%d/diagrams/%d/deployments/%d/destroy", project.ID, diagram.ID, d.ID)
@@ -461,7 +461,7 @@ func TestDeploymentHandler_Logs_Success(t *testing.T) {
 	d := domain.NewDeployment(diagram.ID, 1)
 	d.Status = domain.DeploymentStatusRunning
 	d.ProviderID = "cfn-123"
-	err := repo.CreateDeployment(ctx, d)
+	err := repo.Create(ctx, d)
 	assert.NoError(t, err)
 
 	url := fmt.Sprintf("/api/v1/projects/%d/diagrams/%d/deployments/%d/logs", project.ID, diagram.ID, d.ID)
@@ -483,7 +483,7 @@ func TestDeploymentHandler_Logs_Pending(t *testing.T) {
 
 	d := domain.NewDeployment(diagram.ID, 1)
 	d.Status = domain.DeploymentStatusPending
-	err := repo.CreateDeployment(ctx, d)
+	err := repo.Create(ctx, d)
 	assert.NoError(t, err)
 
 	url := fmt.Sprintf("/api/v1/projects/%d/diagrams/%d/deployments/%d/logs", project.ID, diagram.ID, d.ID)

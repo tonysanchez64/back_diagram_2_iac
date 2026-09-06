@@ -51,12 +51,12 @@ func setupTestRouter(t *testing.T) (*gin.Engine, *gorm.DB, *domain.Project, *dom
 
 	// Create test Project and Diagram
 	project := domain.NewProject("Test Project", "Description")
-	err = projectRepo.CreateProject(ctx, project)
+	err = projectRepo.Create(ctx, project)
 	assert.NoError(t, err)
 
 	diagram := domain.NewDiagram("Test Diagram", domain.DiagramStatusDraft, domain.DiagramData{})
 	diagram.ProjectID = project.ID
-	err = diagramRepo.CreateDiagram(ctx, diagram)
+	err = diagramRepo.Create(ctx, diagram)
 	assert.NoError(t, err)
 
 	r := gin.New()
@@ -64,7 +64,7 @@ func setupTestRouter(t *testing.T) (*gin.Engine, *gorm.DB, *domain.Project, *dom
 	{
 		diagrams := api.Group("/projects/:project_id/diagrams")
 		{
-			diagrams.PUT("/:diagram_id/validate", diagramHandler.ValidateDiagramData)
+			diagrams.PUT("/:diagram_id/validate", diagramHandler.ValidateData)
 		}
 	}
 

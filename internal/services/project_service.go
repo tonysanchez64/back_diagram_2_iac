@@ -8,11 +8,11 @@ import (
 )
 
 type ProjectRepository interface {
-	CreateProject(ctx context.Context, project *domain.Project) error
-	GetProjectByID(ctx context.Context, id uint) (*domain.Project, error)
-	UpdateProject(ctx context.Context, project *domain.Project) error
-	DeleteProject(ctx context.Context, id uint) error
-	ListProjects(ctx context.Context, page, limit int) ([]*domain.Project, int64, error)
+	Create(ctx context.Context, project *domain.Project) error
+	GetByID(ctx context.Context, id uint) (*domain.Project, error)
+	Update(ctx context.Context, project *domain.Project) error
+	Delete(ctx context.Context, id uint) error
+	List(ctx context.Context, page, limit int) ([]*domain.Project, int64, error)
 }
 
 type ProjectService struct {
@@ -25,48 +25,48 @@ func NewProjectService(projectRepo ProjectRepository) *ProjectService {
 	}
 }
 
-func (s *ProjectService) CreateProject(ctx context.Context, project *domain.Project) (*domain.Project, error) {
-	if err := s.projectRepo.CreateProject(ctx, project); err != nil {
-		return nil, fmt.Errorf("ProjectService.CreateProject - error creating project: %w", err)
+func (s *ProjectService) Create(ctx context.Context, project *domain.Project) (*domain.Project, error) {
+	if err := s.projectRepo.Create(ctx, project); err != nil {
+		return nil, fmt.Errorf("ProjectService.Create - error creating project: %w", err)
 	}
 	return project, nil
 }
 
-func (s *ProjectService) GetProjectByID(ctx context.Context, id uint) (*domain.Project, error) {
-	project, err := s.projectRepo.GetProjectByID(ctx, id)
+func (s *ProjectService) GetByID(ctx context.Context, id uint) (*domain.Project, error) {
+	project, err := s.projectRepo.GetByID(ctx, id)
 	if err != nil {
-		return nil, fmt.Errorf("ProjectService.GetProjectByID - error getting project: %w", err)
+		return nil, fmt.Errorf("ProjectService.GetByID - error getting project: %w", err)
 	}
 	return project, nil
 }
 
-func (s *ProjectService) UpdateProjectMetadata(ctx context.Context, id uint, name *string, description *string) (*domain.Project, error) {
-	existing, err := s.projectRepo.GetProjectByID(ctx, id)
+func (s *ProjectService) UpdateMetadata(ctx context.Context, id uint, name *string, description *string) (*domain.Project, error) {
+	existing, err := s.projectRepo.GetByID(ctx, id)
 	if err != nil {
-		return nil, fmt.Errorf("ProjectService.UpdateProjectMetadata - error getting project: %w", err)
+		return nil, fmt.Errorf("ProjectService.UpdateMetadata - error getting project: %w", err)
 	}
 	if err := existing.UpdateMetadata(name, description); err != nil {
-		return nil, fmt.Errorf("ProjectService.UpdateProjectMetadata - %w", err)
+		return nil, fmt.Errorf("ProjectService.UpdateMetadata - %w", err)
 	}
 
-	if err := s.projectRepo.UpdateProject(ctx, existing); err != nil {
-		return nil, fmt.Errorf("ProjectService.UpdateProjectMetadata - error updating project: %w", err)
+	if err := s.projectRepo.Update(ctx, existing); err != nil {
+		return nil, fmt.Errorf("ProjectService.UpdateMetadata - error updating project: %w", err)
 	}
 
 	return existing, nil
 }
 
-func (s *ProjectService) DeleteProject(ctx context.Context, id uint) error {
-	if err := s.projectRepo.DeleteProject(ctx, id); err != nil {
-		return fmt.Errorf("ProjectService.DeleteProject - error deleting project: %w", err)
+func (s *ProjectService) Delete(ctx context.Context, id uint) error {
+	if err := s.projectRepo.Delete(ctx, id); err != nil {
+		return fmt.Errorf("ProjectService.Delete - error deleting project: %w", err)
 	}
 	return nil
 }
 
-func (s *ProjectService) ListProjects(ctx context.Context, page, limit int) ([]*domain.Project, int64, error) {
-	projects, total, err := s.projectRepo.ListProjects(ctx, page, limit)
+func (s *ProjectService) List(ctx context.Context, page, limit int) ([]*domain.Project, int64, error) {
+	projects, total, err := s.projectRepo.List(ctx, page, limit)
 	if err != nil {
-		return nil, 0, fmt.Errorf("ProjectService.ListProjects - error listing projects: %w", err)
+		return nil, 0, fmt.Errorf("ProjectService.List - error listing projects: %w", err)
 	}
 	return projects, total, nil
 }

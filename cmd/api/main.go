@@ -154,42 +154,42 @@ func setupRoutes(r *gin.Engine, projectHandler *handlers.ProjectHandler, diagram
 		// Project Routes
 		projects := api.Group("/projects")
 		{
-			projects.POST("", projectHandler.CreateProject)                         // POST /api/v1/projects
-			projects.GET("", projectHandler.ListProjects)                           // GET /api/v1/projects
-			projects.GET("/:project_id", projectHandler.GetProjectByID)             // GET /api/v1/projects/:project_id
-			projects.PATCH("/:project_id", projectHandler.UpdateProjectMetadata)    // PATCH /api/v1/projects/:project_id
-			projects.DELETE("/:project_id", projectHandler.DeleteProject)           // DELETE /api/v1/projects/:project_id
+			projects.POST("", projectHandler.Create)                         // POST /api/v1/projects
+			projects.GET("", projectHandler.List)                           // GET /api/v1/projects
+			projects.GET("/:project_id", projectHandler.GetByID)             // GET /api/v1/projects/:project_id
+			projects.PATCH("/:project_id", projectHandler.UpdateMetadata)    // PATCH /api/v1/projects/:project_id
+			projects.DELETE("/:project_id", projectHandler.Delete)           // DELETE /api/v1/projects/:project_id
 		}
 
 		// Diagram Routes associated with a Project
 		diagrams := api.Group("/projects/:project_id/diagrams")
 		{
-			diagrams.POST("", diagramHandler.CreateDiagram)                        // POST /api/v1/projects/:project_id/diagrams
-			diagrams.GET("", diagramHandler.ListDiagrams)                          // GET /api/v1/projects/:project_id/diagrams
-			diagrams.GET("/:diagram_id", diagramHandler.GetDiagramByID)            // GET /api/v1/projects/:project_id/diagrams/:diagram_id
-			diagrams.PATCH("/:diagram_id", diagramHandler.UpdateDiagramMetadata)   // PATCH /api/v1/projects/:project_id/diagrams/:diagram_id
-			diagrams.PUT("/:diagram_id/data", diagramHandler.SaveDiagramData)       // PUT /api/v1/projects/:project_id/diagrams/:diagram_id/data
-			diagrams.PUT("/:diagram_id/validate", diagramHandler.ValidateDiagramData) // PUT /api/v1/projects/:project_id/diagrams/:diagram_id/validate
-			diagrams.DELETE("/:diagram_id", diagramHandler.DeleteDiagram)          // DELETE /api/v1/projects/:project_id/diagrams/:diagram_id
+			diagrams.POST("", diagramHandler.Create)                        // POST /api/v1/projects/:project_id/diagrams
+			diagrams.GET("", diagramHandler.ListByProjectID)                // GET /api/v1/projects/:project_id/diagrams
+			diagrams.GET("/:diagram_id", diagramHandler.GetByID)            // GET /api/v1/projects/:project_id/diagrams/:diagram_id
+			diagrams.PATCH("/:diagram_id", diagramHandler.UpdateMetadata)   // PATCH /api/v1/projects/:project_id/diagrams/:diagram_id
+			diagrams.PUT("/:diagram_id/data", diagramHandler.SaveData)       // PUT /api/v1/projects/:project_id/diagrams/:diagram_id/data
+			diagrams.PUT("/:diagram_id/validate", diagramHandler.ValidateData) // PUT /api/v1/projects/:project_id/diagrams/:diagram_id/validate
+			diagrams.DELETE("/:diagram_id", diagramHandler.Delete)          // DELETE /api/v1/projects/:project_id/diagrams/:diagram_id
 		}
 
 		// Target Routes
 		targets := api.Group("/targets")
 		{
-			targets.POST("", targetHandler.CreateTarget)                            // POST /api/v1/targets
-			targets.GET("", targetHandler.ListTargets)                              // GET /api/v1/targets
-			targets.GET("/:id", targetHandler.GetTargetByID)                        // GET /api/v1/targets/:id
-			targets.PUT("/:id", targetHandler.UpdateTarget)                         // PUT /api/v1/targets/:id
+			targets.POST("", targetHandler.Create)                            // POST /api/v1/targets
+			targets.GET("", targetHandler.List)                              // GET /api/v1/targets
+			targets.GET("/:id", targetHandler.GetByID)                        // GET /api/v1/targets/:id
+			targets.PUT("/:id", targetHandler.Update)                         // PUT /api/v1/targets/:id
 			targets.POST("/:id/rotate-credentials", targetHandler.RotateCredentials) // POST /api/v1/targets/:id/rotate-credentials
-			targets.DELETE("/:id", targetHandler.DeleteTarget)                      // DELETE /api/v1/targets/:id
+			targets.DELETE("/:id", targetHandler.Delete)                      // DELETE /api/v1/targets/:id
 		}
 
 		// Deployment Routes
 		deployments := api.Group("/projects/:project_id/diagrams/:diagram_id/deployments")
 		{
 			deployments.POST("", deploymentHandler.Deploy)                                  // POST /api/v1/projects/:project_id/diagrams/:diagram_id/deployments
-			deployments.GET("", deploymentHandler.ListDeploymentsByDiagramID)               // GET /api/v1/projects/:project_id/diagrams/:diagram_id/deployments
-			deployments.GET("/:deployment_id", deploymentHandler.GetDeploymentByID)        // GET /api/v1/projects/:project_id/diagrams/:diagram_id/deployments/:deployment_id
+			deployments.GET("", deploymentHandler.ListByDiagramID)                          // GET /api/v1/projects/:project_id/diagrams/:diagram_id/deployments
+			deployments.GET("/:deployment_id", deploymentHandler.GetByID)                  // GET /api/v1/projects/:project_id/diagrams/:diagram_id/deployments/:deployment_id
 			deployments.GET("/:deployment_id/status", deploymentHandler.SyncStatus)         // GET /api/v1/projects/:project_id/diagrams/:diagram_id/deployments/:deployment_id/status
 			deployments.POST("/:deployment_id/cancel", deploymentHandler.Cancel)            // POST /api/v1/projects/:project_id/diagrams/:diagram_id/deployments/:deployment_id/cancel
 			deployments.POST("/:deployment_id/destroy", deploymentHandler.Destroy)          // POST /api/v1/projects/:project_id/diagrams/:diagram_id/deployments/:deployment_id/destroy

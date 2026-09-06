@@ -36,21 +36,21 @@ func TestDeploymentService_ListDeploymentsByDiagramID(t *testing.T) {
 	ctx := context.Background()
 
 	project := &domain.Project{Name: "Proj 1"}
-	err := projRepo.CreateProject(ctx, project)
+	err := projRepo.Create(ctx, project)
 	assert.NoError(t, err)
 
 	diagram := &domain.Diagram{Name: "Diag 1", ProjectID: project.ID, Status: domain.DiagramStatusDraft}
-	err = diagRepo.CreateDiagram(ctx, diagram)
+	err = diagRepo.Create(ctx, diagram)
 	assert.NoError(t, err)
 
 	// Seed deployments
 	for i := 1; i <= 3; i++ {
 		d := domain.NewDeployment(diagram.ID, uint(i))
-		err := depRepo.CreateDeployment(ctx, d)
+		err := depRepo.Create(ctx, d)
 		assert.NoError(t, err)
 	}
 
-	deployments, total, err := service.ListDeploymentsByDiagramID(ctx, project.ID, diagram.ID, 1, 10)
+	deployments, total, err := service.ListByDiagramID(ctx, project.ID, diagram.ID, 1, 10)
 	assert.NoError(t, err)
 	assert.Equal(t, int64(3), total)
 	assert.Len(t, deployments, 3)
@@ -61,35 +61,35 @@ func TestDeploymentService_GetDeploymentByID(t *testing.T) {
 	ctx := context.Background()
 
 	project := &domain.Project{Name: "Proj 1"}
-	err := projRepo.CreateProject(ctx, project)
+	err := projRepo.Create(ctx, project)
 	assert.NoError(t, err)
 
 	diagram1 := &domain.Diagram{Name: "Diag 1", ProjectID: project.ID, Status: domain.DiagramStatusDraft}
-	err = diagRepo.CreateDiagram(ctx, diagram1)
+	err = diagRepo.Create(ctx, diagram1)
 	assert.NoError(t, err)
 
 	diagram2 := &domain.Diagram{Name: "Diag 2", ProjectID: project.ID, Status: domain.DiagramStatusDraft}
-	err = diagRepo.CreateDiagram(ctx, diagram2)
+	err = diagRepo.Create(ctx, diagram2)
 	assert.NoError(t, err)
 
 	d := domain.NewDeployment(diagram1.ID, 20)
-	err = depRepo.CreateDeployment(ctx, d)
+	err = depRepo.Create(ctx, d)
 	assert.NoError(t, err)
 
 	// 1. Success case matching diagram ID
-	found, err := service.GetDeploymentByID(ctx, d.ID, project.ID, diagram1.ID)
+	found, err := service.GetByID(ctx, d.ID, project.ID, diagram1.ID)
 	assert.NoError(t, err)
 	assert.NotNil(t, found)
 	assert.Equal(t, d.ID, found.ID)
 
 	// 2. Mismatch diagram ID (IDOR prevention)
-	mismatch, err := service.GetDeploymentByID(ctx, d.ID, project.ID, diagram2.ID)
+	mismatch, err := service.GetByID(ctx, d.ID, project.ID, diagram2.ID)
 	assert.Error(t, err)
 	assert.Nil(t, mismatch)
 	assert.ErrorIs(t, err, domain.ErrAccessDenied)
 
 	// 3. Not found
-	notFound, err := service.GetDeploymentByID(ctx, 99999, project.ID, diagram1.ID)
+	notFound, err := service.GetByID(ctx, 99999, project.ID, diagram1.ID)
 	assert.Error(t, err)
 	assert.Nil(t, notFound)
 	assert.ErrorIs(t, err, domain.ErrNotFound)

@@ -13,12 +13,12 @@ import (
 )
 
 type TargetService interface {
-	CreateTarget(ctx context.Context, target *domain.Target) (*domain.Target, error)
-	GetTargetByID(ctx context.Context, id uint) (*domain.Target, error)
-	UpdateTarget(ctx context.Context, id uint, name *string) (*domain.Target, error)
+	Create(ctx context.Context, target *domain.Target) (*domain.Target, error)
+	GetByID(ctx context.Context, id uint) (*domain.Target, error)
+	Update(ctx context.Context, id uint, name *string) (*domain.Target, error)
 	RotateCredentials(ctx context.Context, id uint, creds domain.Credentials) (*domain.Target, error)
-	DeleteTarget(ctx context.Context, id uint) error
-	ListTargets(ctx context.Context, page, limit int) ([]*domain.Target, int64, error)
+	Delete(ctx context.Context, id uint) error
+	List(ctx context.Context, page, limit int) ([]*domain.Target, int64, error)
 }
 
 type TargetHandler struct {
@@ -33,7 +33,7 @@ func NewTargetHandler(targetService TargetService, logger *slog.Logger) *TargetH
 	}
 }
 
-// CreateTarget handles the creation of a new deployment target
+// Create handles the creation of a new deployment target
 // @Summary Create a new deployment target
 // @Tags targets
 // @Accept json
@@ -43,30 +43,30 @@ func NewTargetHandler(targetService TargetService, logger *slog.Logger) *TargetH
 // @Failure 400 {object} map[string]string
 // @Failure 500 {object} map[string]string
 // @Router /targets [post]
-func (h *TargetHandler) CreateTarget(c *gin.Context) {
+func (h *TargetHandler) Create(c *gin.Context) {
 	var req dto.CreateTargetRequest
 	ctx := c.Request.Context()
 
 	if err := c.ShouldBindJSON(&req); err != nil {
-		h.logger.Warn("TargetHandler.CreateTarget - invalid payload", slog.String("error", err.Error()))
+		h.logger.Warn("TargetHandler.Create - invalid payload", slog.String("error", err.Error()))
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
 
 	model, err := req.ToModel()
 	if err != nil {
-		h.logger.Warn("TargetHandler.CreateTarget - invalid model transformation", slog.String("error", err.Error()))
+		h.logger.Warn("TargetHandler.Create - invalid model transformation", slog.String("error", err.Error()))
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
 
-	created, err := h.targetService.CreateTarget(ctx, model)
+	created, err := h.targetService.Create(ctx, model)
 	if err != nil {
 		if errors.Is(err, domain.ErrInvalidData) {
 			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 			return
 		}
-		h.logger.Error("TargetHandler.CreateTarget - failed to create target", slog.String("error", err.Error()))
+		h.logger.Error("TargetHandler.Create - failed to create target", slog.String("error", err.Error()))
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to create target"})
 		return
 	}
@@ -74,31 +74,30 @@ func (h *TargetHandler) CreateTarget(c *gin.Context) {
 	c.JSON(http.StatusCreated, dto.ToTargetResponse(created))
 }
 
-// GetTargetByID retrieves a target by ID
+// GetByID retrieves a target by ID
 // @Summary Get target by ID
 // @Tags targets
 // @Produce json
 // @Param id path string true "Target ID"
 // @Success 200 {object} dto.TargetResponse
+// @Failure 400 {object} map[string]string
 // @Failure 404 {object} map[string]string
 // @Failure 500 {object} map[string]string
 // @Router /targets/{id} [get]
-func (h *TargetHandler) GetTargetByID(c *gin.Context) {
-	idStr := c.Param("id")
-	targetID, err := strconv.ParseUint(idStr, 10, 32)
-	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid target ID"})
+func (h *TargetHandler) GetByID(c *gin.Context) {
+	targetID, ok := h.parsePathParams(c)
+	if !ok {
 		return
 	}
 	ctx := c.Request.Context()
 
-	target, err := h.targetService.GetTargetByID(ctx, uint(targetID))
+	target, err := h.targetService.GetByID(ctx, targetID)
 	if err != nil {
 		if errors.Is(err, domain.ErrNotFound) {
 			c.JSON(http.StatusNotFound, gin.H{"error": "target not found"})
 			return
 		}
-		h.logger.Error("TargetHandler.GetTargetByID - error fetching target", slog.Uint64("id", targetID), slog.String("error", err.Error()))
+		h.logger.Error("TargetHandler.GetByID - error fetching target", slog.Uint64("id", uint64(targetID)), slog.String("error", err.Error()))
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to fetch target"})
 		return
 	}
@@ -106,7 +105,7 @@ func (h *TargetHandler) GetTargetByID(c *gin.Context) {
 	c.JSON(http.StatusOK, dto.ToTargetResponse(target))
 }
 
-// UpdateTarget handles updating a target's name or credentials
+// Update handles updating a target's name or credentials
 // @Summary Update a target
 // @Tags targets
 // @Accept json
@@ -118,29 +117,27 @@ func (h *TargetHandler) GetTargetByID(c *gin.Context) {
 // @Failure 404 {object} map[string]string
 // @Failure 500 {object} map[string]string
 // @Router /targets/{id} [put]
-func (h *TargetHandler) UpdateTarget(c *gin.Context) {
-	idStr := c.Param("id")
-	targetID, err := strconv.ParseUint(idStr, 10, 32)
-	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid target ID"})
+func (h *TargetHandler) Update(c *gin.Context) {
+	targetID, ok := h.parsePathParams(c)
+	if !ok {
 		return
 	}
 	ctx := c.Request.Context()
 
 	var req dto.UpdateTargetRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		h.logger.Warn("TargetHandler.UpdateTarget - invalid payload", slog.String("error", err.Error()))
+		h.logger.Warn("TargetHandler.Update - invalid payload", slog.String("error", err.Error()))
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
 
-	updated, err := h.targetService.UpdateTarget(ctx, uint(targetID), req.Name)
+	updated, err := h.targetService.Update(ctx, targetID, req.Name)
 	if err != nil {
 		if errors.Is(err, domain.ErrNotFound) {
 			c.JSON(http.StatusNotFound, gin.H{"error": "target not found"})
 			return
 		}
-		h.logger.Error("TargetHandler.UpdateTarget - error updating target", slog.Uint64("id", targetID), slog.String("error", err.Error()))
+		h.logger.Error("TargetHandler.Update - error updating target", slog.Uint64("id", uint64(targetID)), slog.String("error", err.Error()))
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to update target"})
 		return
 	}
@@ -161,10 +158,8 @@ func (h *TargetHandler) UpdateTarget(c *gin.Context) {
 // @Failure 500 {object} map[string]string
 // @Router /targets/{id}/rotate-credentials [post]
 func (h *TargetHandler) RotateCredentials(c *gin.Context) {
-	idStr := c.Param("id")
-	targetID, err := strconv.ParseUint(idStr, 10, 32)
-	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid target ID"})
+	targetID, ok := h.parsePathParams(c)
+	if !ok {
 		return
 	}
 	ctx := c.Request.Context()
@@ -183,7 +178,7 @@ func (h *TargetHandler) RotateCredentials(c *gin.Context) {
 		return
 	}
 
-	updated, err := h.targetService.RotateCredentials(ctx, uint(targetID), parsedCreds)
+	updated, err := h.targetService.RotateCredentials(ctx, targetID, parsedCreds)
 	if err != nil {
 		if errors.Is(err, domain.ErrNotFound) {
 			c.JSON(http.StatusNotFound, gin.H{"error": "target not found"})
@@ -193,7 +188,7 @@ func (h *TargetHandler) RotateCredentials(c *gin.Context) {
 			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 			return
 		}
-		h.logger.Error("TargetHandler.RotateCredentials - error rotating credentials", slog.Uint64("id", targetID), slog.String("error", err.Error()))
+		h.logger.Error("TargetHandler.RotateCredentials - error rotating credentials", slog.Uint64("id", uint64(targetID)), slog.String("error", err.Error()))
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to rotate credentials"})
 		return
 	}
@@ -201,29 +196,28 @@ func (h *TargetHandler) RotateCredentials(c *gin.Context) {
 	c.JSON(http.StatusOK, dto.ToTargetResponse(updated))
 }
 
-// DeleteTarget deletes a target by ID
+// Delete deletes a target by ID
 // @Summary Delete target
 // @Tags targets
 // @Param id path string true "Target ID"
 // @Success 200 {object} map[string]string
+// @Failure 400 {object} map[string]string
 // @Failure 404 {object} map[string]string
 // @Failure 500 {object} map[string]string
 // @Router /targets/{id} [delete]
-func (h *TargetHandler) DeleteTarget(c *gin.Context) {
-	idStr := c.Param("id")
-	targetID, err := strconv.ParseUint(idStr, 10, 32)
-	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid target ID"})
+func (h *TargetHandler) Delete(c *gin.Context) {
+	targetID, ok := h.parsePathParams(c)
+	if !ok {
 		return
 	}
 	ctx := c.Request.Context()
 
-	if err := h.targetService.DeleteTarget(ctx, uint(targetID)); err != nil {
+	if err := h.targetService.Delete(ctx, targetID); err != nil {
 		if errors.Is(err, domain.ErrNotFound) {
 			c.JSON(http.StatusNotFound, gin.H{"error": "target not found"})
 			return
 		}
-		h.logger.Error("TargetHandler.DeleteTarget - error deleting target", slog.Uint64("id", targetID), slog.String("error", err.Error()))
+		h.logger.Error("TargetHandler.Delete - error deleting target", slog.Uint64("id", uint64(targetID)), slog.String("error", err.Error()))
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to delete target"})
 		return
 	}
@@ -231,29 +225,30 @@ func (h *TargetHandler) DeleteTarget(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"message": "target deleted successfully"})
 }
 
-// ListTargets lists all deployment targets with pagination
+// List lists all deployment targets with pagination
 // @Summary List targets
 // @Tags targets
 // @Produce json
 // @Param page query int false "Page number" default(1)
 // @Param limit query int false "Items per page" default(10)
 // @Success 200 {object} dto.PaginatedResponse
+// @Failure 400 {object} map[string]string
 // @Failure 500 {object} map[string]string
 // @Router /targets [get]
-func (h *TargetHandler) ListTargets(c *gin.Context) {
+func (h *TargetHandler) List(c *gin.Context) {
 	ctx := c.Request.Context()
 	var pagination dto.PaginationQuery
 	if err := c.ShouldBindQuery(&pagination); err != nil {
-		h.logger.Warn("TargetHandler.ListTargets - invalid pagination params", slog.String("error", err.Error()))
+		h.logger.Warn("TargetHandler.List - invalid pagination params", slog.String("error", err.Error()))
 		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid pagination parameters"})
 		return
 	}
 
 	pagination.SetDefaults()
 
-	targets, total, err := h.targetService.ListTargets(ctx, pagination.Page, pagination.Limit)
+	targets, total, err := h.targetService.List(ctx, pagination.Page, pagination.Limit)
 	if err != nil {
-		h.logger.Error("TargetHandler.ListTargets - error listing targets", slog.String("error", err.Error()))
+		h.logger.Error("TargetHandler.List - error listing targets", slog.String("error", err.Error()))
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to list targets"})
 		return
 	}
@@ -267,4 +262,14 @@ func (h *TargetHandler) ListTargets(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusOK, response)
+}
+
+func (h *TargetHandler) parsePathParams(c *gin.Context) (id uint, ok bool) {
+	idStr := c.Param("id")
+	targetID, err := strconv.ParseUint(idStr, 10, 32)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid target ID"})
+		return 0, false
+	}
+	return uint(targetID), true
 }

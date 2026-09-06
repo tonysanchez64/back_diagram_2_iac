@@ -42,12 +42,12 @@ func setupTargetTestRouter(t *testing.T) *gin.Engine {
 	{
 		targets := api.Group("/targets")
 		{
-			targets.POST("", targetHandler.CreateTarget)
-			targets.GET("", targetHandler.ListTargets)
-			targets.GET("/:id", targetHandler.GetTargetByID)
-			targets.PUT("/:id", targetHandler.UpdateTarget)
+			targets.POST("", targetHandler.Create)
+			targets.GET("", targetHandler.List)
+			targets.GET("/:id", targetHandler.GetByID)
+			targets.PUT("/:id", targetHandler.Update)
 			targets.POST("/:id/rotate-credentials", targetHandler.RotateCredentials)
-			targets.DELETE("/:id", targetHandler.DeleteTarget)
+			targets.DELETE("/:id", targetHandler.Delete)
 		}
 	}
 

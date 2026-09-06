@@ -43,11 +43,11 @@ func setupProjectTestRouter(t *testing.T) (*gin.Engine, *gorm.DB, *repository.Go
 	{
 		projects := api.Group("/projects")
 		{
-			projects.POST("", projectHandler.CreateProject)
-			projects.GET("", projectHandler.ListProjects)
-			projects.GET("/:project_id", projectHandler.GetProjectByID)
-			projects.PATCH("/:project_id", projectHandler.UpdateProjectMetadata)
-			projects.DELETE("/:project_id", projectHandler.DeleteProject)
+			projects.POST("", projectHandler.Create)
+			projects.GET("", projectHandler.List)
+			projects.GET("/:project_id", projectHandler.GetByID)
+			projects.PATCH("/:project_id", projectHandler.UpdateMetadata)
+			projects.DELETE("/:project_id", projectHandler.Delete)
 		}
 	}
 
@@ -108,7 +108,7 @@ func TestGetProjectByID_Success(t *testing.T) {
 	ctx := context.Background()
 
 	project := domain.NewProject("Existing Project", "Description")
-	err := projectRepo.CreateProject(ctx, project)
+	err := projectRepo.Create(ctx, project)
 	assert.NoError(t, err)
 
 	req, _ := http.NewRequest("GET", "/api/v1/projects/1", nil)
@@ -140,8 +140,8 @@ func TestListProjects_Success(t *testing.T) {
 	router, _, projectRepo := setupProjectTestRouter(t)
 	ctx := context.Background()
 
-	projectRepo.CreateProject(ctx, domain.NewProject("Project A", "Desc A"))
-	projectRepo.CreateProject(ctx, domain.NewProject("Project B", "Desc B"))
+	projectRepo.Create(ctx, domain.NewProject("Project A", "Desc A"))
+	projectRepo.Create(ctx, domain.NewProject("Project B", "Desc B"))
 
 	req, _ := http.NewRequest("GET", "/api/v1/projects?page=1&limit=10", nil)
 	resp := httptest.NewRecorder()
@@ -162,7 +162,7 @@ func TestUpdateProjectMetadata_Success(t *testing.T) {
 	ctx := context.Background()
 
 	project := domain.NewProject("Original Name", "Original Desc")
-	projectRepo.CreateProject(ctx, project)
+	projectRepo.Create(ctx, project)
 
 	newName := "Updated Name"
 	reqPayload := dto.UpdateProjectMetadataRequest{
@@ -189,7 +189,7 @@ func TestDeleteProject_Success(t *testing.T) {
 	ctx := context.Background()
 
 	project := domain.NewProject("To Be Deleted", "Desc")
-	projectRepo.CreateProject(ctx, project)
+	projectRepo.Create(ctx, project)
 
 	req, _ := http.NewRequest("DELETE", "/api/v1/projects/1", nil)
 	resp := httptest.NewRecorder()

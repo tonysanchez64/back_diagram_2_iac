@@ -47,7 +47,7 @@ func TestProjectService_CreateProject(t *testing.T) {
 		Description: "Test Description",
 	}
 
-	created, err := service.CreateProject(ctx, project)
+	created, err := service.Create(ctx, project)
 	assert.NoError(t, err)
 	assert.NotZero(t, created.ID)
 	assert.Equal(t, "Test Project", created.Name)
@@ -67,7 +67,7 @@ func TestProjectService_GetProjectByID(t *testing.T) {
 	ctx := context.Background()
 
 	// Try to get non-existing
-	_, err := service.GetProjectByID(ctx, 999)
+	_, err := service.GetByID(ctx, 999)
 	assert.ErrorIs(t, err, domain.ErrNotFound)
 
 	// Create one
@@ -75,11 +75,11 @@ func TestProjectService_GetProjectByID(t *testing.T) {
 		Name:        "Retrieve Project",
 		Description: "Retrieve Description",
 	}
-	err = repo.CreateProject(ctx, project)
+	err = repo.Create(ctx, project)
 	assert.NoError(t, err)
 
 	// Retrieve it
-	retrieved, err := service.GetProjectByID(ctx, project.ID)
+	retrieved, err := service.GetByID(ctx, project.ID)
 	assert.NoError(t, err)
 	assert.Equal(t, project.ID, retrieved.ID)
 	assert.Equal(t, "Retrieve Project", retrieved.Name)
@@ -96,19 +96,19 @@ func TestProjectService_UpdateProjectMetadata(t *testing.T) {
 		Name:        "Original Name",
 		Description: "Original Description",
 	}
-	err := repo.CreateProject(ctx, project)
+	err := repo.Create(ctx, project)
 	assert.NoError(t, err)
 
 	// 1. Partial update: Only Name
 	newName := "Updated Name"
-	updated, err := service.UpdateProjectMetadata(ctx, project.ID, &newName, nil)
+	updated, err := service.UpdateMetadata(ctx, project.ID, &newName, nil)
 	assert.NoError(t, err)
 	assert.Equal(t, "Updated Name", updated.Name)
 	assert.Equal(t, "Original Description", updated.Description) // Left unchanged
 
 	// 2. Partial update: Only Description
 	newDesc := "Updated Description"
-	updated, err = service.UpdateProjectMetadata(ctx, project.ID, nil, &newDesc)
+	updated, err = service.UpdateMetadata(ctx, project.ID, nil, &newDesc)
 	assert.NoError(t, err)
 	assert.Equal(t, "Updated Name", updated.Name) // Left as the previously updated name
 	assert.Equal(t, "Updated Description", updated.Description)
@@ -121,7 +121,7 @@ func TestProjectService_UpdateProjectMetadata(t *testing.T) {
 	assert.Equal(t, "Updated Description", dbProject.Description)
 
 	// Update non-existing
-	_, err = service.UpdateProjectMetadata(ctx, 9999, &newName, nil)
+	_, err = service.UpdateMetadata(ctx, 9999, &newName, nil)
 	assert.ErrorIs(t, err, domain.ErrNotFound)
 }
 
@@ -137,19 +137,19 @@ func TestProjectService_DeleteProject(t *testing.T) {
 		Name:        "Delete Project",
 		Description: "To be deleted",
 	}
-	err := repo.CreateProject(ctx, project)
+	err := repo.Create(ctx, project)
 	assert.NoError(t, err)
 
 	// Create associated diagrams
 	d1 := &domain.Diagram{Name: "Diag 1", ProjectID: project.ID, Status: domain.DiagramStatusDraft}
 	d2 := &domain.Diagram{Name: "Diag 2", ProjectID: project.ID, Status: domain.DiagramStatusDraft}
-	err = diagramRepo.CreateDiagram(ctx, d1)
+	err = diagramRepo.Create(ctx, d1)
 	assert.NoError(t, err)
-	err = diagramRepo.CreateDiagram(ctx, d2)
+	err = diagramRepo.Create(ctx, d2)
 	assert.NoError(t, err)
 
 	// Delete it
-	err = service.DeleteProject(ctx, project.ID)
+	err = service.Delete(ctx, project.ID)
 	assert.NoError(t, err)
 
 	// Check it is deleted (GORM soft deletes, so checking First fails)
@@ -169,7 +169,7 @@ func TestProjectService_DeleteProject(t *testing.T) {
 	assert.Equal(t, int64(2), count)
 
 	// Delete non-existing
-	err = service.DeleteProject(ctx, 999)
+	err = service.Delete(ctx, 999)
 	assert.ErrorIs(t, err, domain.ErrNotFound)
 }
 
@@ -180,7 +180,7 @@ func TestProjectService_ListProjects(t *testing.T) {
 	ctx := context.Background()
 
 	// List empty
-	list, total, err := service.ListProjects(ctx, 1, 10)
+	list, total, err := service.List(ctx, 1, 10)
 	assert.NoError(t, err)
 	assert.Equal(t, int64(0), total)
 	assert.Len(t, list, 0)
@@ -189,15 +189,15 @@ func TestProjectService_ListProjects(t *testing.T) {
 	p1 := &domain.Project{Name: "Proj 1"}
 	p2 := &domain.Project{Name: "Proj 2"}
 	p3 := &domain.Project{Name: "Proj 3"}
-	err = repo.CreateProject(ctx, p1)
+	err = repo.Create(ctx, p1)
 	assert.NoError(t, err)
-	err = repo.CreateProject(ctx, p2)
+	err = repo.Create(ctx, p2)
 	assert.NoError(t, err)
-	err = repo.CreateProject(ctx, p3)
+	err = repo.Create(ctx, p3)
 	assert.NoError(t, err)
 
 	// List page 1, limit 2 -> should return first two projects, but total 3
-	list, total, err = service.ListProjects(ctx, 1, 2)
+	list, total, err = service.List(ctx, 1, 2)
 	assert.NoError(t, err)
 	assert.Equal(t, int64(3), total)
 	assert.Len(t, list, 2)
@@ -205,7 +205,7 @@ func TestProjectService_ListProjects(t *testing.T) {
 	assert.Equal(t, "Proj 2", list[1].Name)
 
 	// List page 2, limit 2 -> should return the third project, total 3
-	list, total, err = service.ListProjects(ctx, 2, 2)
+	list, total, err = service.List(ctx, 2, 2)
 	assert.NoError(t, err)
 	assert.Equal(t, int64(3), total)
 	assert.Len(t, list, 1)
@@ -223,7 +223,7 @@ func TestProjectService_CreateProject_EdgeCases(t *testing.T) {
 		Name:        "",
 		Description: "",
 	}
-	createdEmpty, err := service.CreateProject(ctx, emptyProj)
+	createdEmpty, err := service.Create(ctx, emptyProj)
 	assert.NoError(t, err)
 	assert.Equal(t, "", createdEmpty.Name)
 
@@ -232,7 +232,7 @@ func TestProjectService_CreateProject_EdgeCases(t *testing.T) {
 		Name:        "🚀 Project @#$!123 汉字",
 		Description: "Multi-line\ndescription with tabs\tand symbols: % & * ( ) _ + } { [ ]",
 	}
-	createdSpecial, err := service.CreateProject(ctx, specialProj)
+	createdSpecial, err := service.Create(ctx, specialProj)
 	assert.NoError(t, err)
 	assert.Equal(t, "🚀 Project @#$!123 汉字", createdSpecial.Name)
 

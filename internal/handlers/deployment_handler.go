@@ -14,8 +14,8 @@ import (
 
 type DeploymentService interface {
 	Deploy(ctx context.Context, diagramID uint, targetID uint, projectID uint) (*domain.Deployment, error)
-	GetDeploymentByID(ctx context.Context, id uint, projectID uint, diagramID uint) (*domain.Deployment, error)
-	ListDeploymentsByDiagramID(ctx context.Context, projectID uint, diagramID uint, page, limit int) ([]*domain.Deployment, int64, error)
+	GetByID(ctx context.Context, id uint, projectID uint, diagramID uint) (*domain.Deployment, error)
+	ListByDiagramID(ctx context.Context, projectID uint, diagramID uint, page, limit int) ([]*domain.Deployment, int64, error)
 	SyncStatus(ctx context.Context, deploymentID, projectID, diagramID uint) (*domain.Deployment, error)
 	Cancel(ctx context.Context, deploymentID, projectID, diagramID uint) error
 	Destroy(ctx context.Context, deploymentID, projectID, diagramID uint) (*domain.Deployment, error)
@@ -51,17 +51,8 @@ func NewDeploymentHandler(deploymentService DeploymentService, logger *slog.Logg
 func (h *DeploymentHandler) Deploy(c *gin.Context) {
 	ctx := c.Request.Context()
 
-	diagramIDStr := c.Param("diagram_id")
-	diagramID, err := strconv.ParseUint(diagramIDStr, 10, 32)
-	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid diagram ID"})
-		return
-	}
-
-	projectIDStr := c.Param("project_id")
-	projectID, err := strconv.ParseUint(projectIDStr, 10, 32)
-	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid project ID"})
+	projectID, diagramID, ok := h.parseParentPathParams(c)
+	if !ok {
 		return
 	}
 
@@ -72,12 +63,12 @@ func (h *DeploymentHandler) Deploy(c *gin.Context) {
 		return
 	}
 
-	deployment, err := h.deploymentService.Deploy(ctx, uint(diagramID), req.TargetID, uint(projectID))
+	deployment, err := h.deploymentService.Deploy(ctx, diagramID, req.TargetID, projectID)
 	if err != nil {
 		if errors.Is(err, domain.ErrNotFound) || errors.Is(err, domain.ErrAccessDenied) {
 			h.logger.Warn("Deployment diagram or target not found or access denied",
-				slog.Uint64("project_id", projectID),
-				slog.Uint64("diagram_id", diagramID),
+				slog.Uint64("project_id", uint64(projectID)),
+				slog.Uint64("diagram_id", uint64(diagramID)),
 				slog.Uint64("target_id", uint64(req.TargetID)),
 				slog.String("error", err.Error()),
 			)
@@ -85,8 +76,8 @@ func (h *DeploymentHandler) Deploy(c *gin.Context) {
 			return
 		}
 		h.logger.Error("Failed to trigger deployment",
-			slog.Uint64("project_id", projectID),
-			slog.Uint64("diagram_id", diagramID),
+			slog.Uint64("project_id", uint64(projectID)),
+			slog.Uint64("diagram_id", uint64(diagramID)),
 			slog.Uint64("target_id", uint64(req.TargetID)),
 			slog.String("error", err.Error()),
 		)
@@ -96,14 +87,14 @@ func (h *DeploymentHandler) Deploy(c *gin.Context) {
 
 	h.logger.Info("Deployment triggered successfully",
 		slog.Uint64("deployment_id", uint64(deployment.ID)),
-		slog.Uint64("diagram_id", diagramID),
-		slog.Uint64("project_id", projectID),
+		slog.Uint64("diagram_id", uint64(diagramID)),
+		slog.Uint64("project_id", uint64(projectID)),
 	)
 
-	c.JSON(http.StatusCreated, dto.ToDeploymentResponse(deployment, uint(projectID)))
+	c.JSON(http.StatusCreated, dto.ToDeploymentResponse(deployment, projectID))
 }
 
-// GetDeploymentByID handles retrieving a Deployment by ID
+// GetByID handles retrieving a Deployment by ID
 // @Summary Get deployment by ID
 // @Description Retrieve a deployment using its ID, diagram ID, and project ID
 // @Tags deployments
@@ -116,13 +107,13 @@ func (h *DeploymentHandler) Deploy(c *gin.Context) {
 // @Failure 404 {object} map[string]string
 // @Failure 500 {object} map[string]string
 // @Router /projects/{project_id}/diagrams/{diagram_id}/deployments/{deployment_id} [get]
-func (h *DeploymentHandler) GetDeploymentByID(c *gin.Context) {
+func (h *DeploymentHandler) GetByID(c *gin.Context) {
 	projectID, diagramID, deploymentID, ok := h.parsePathParams(c)
 	if !ok {
 		return
 	}
 	ctx := c.Request.Context()
-	deployment, err := h.deploymentService.GetDeploymentByID(ctx, uint(deploymentID), uint(projectID), uint(diagramID))
+	deployment, err := h.deploymentService.GetByID(ctx, deploymentID, projectID, diagramID)
 	if err != nil {
 		if errors.Is(err, domain.ErrNotFound) || errors.Is(err, domain.ErrAccessDenied) {
 			h.logger.Warn("Deployment not found or access denied", slog.Uint64("deployment_id", uint64(deploymentID)), slog.Uint64("diagram_id", uint64(diagramID)), slog.String("error", err.Error()))
@@ -134,10 +125,10 @@ func (h *DeploymentHandler) GetDeploymentByID(c *gin.Context) {
 		return
 	}
 
-	c.JSON(http.StatusOK, dto.ToDeploymentResponse(deployment, uint(projectID)))
+	c.JSON(http.StatusOK, dto.ToDeploymentResponse(deployment, projectID))
 }
 
-// ListDeploymentsByDiagramID handles listing all deployments for a given diagram ID
+// ListByDiagramID handles listing all deployments for a given diagram ID
 // @Summary List deployments for a diagram
 // @Description Get all deployments associated with a diagram ID and project ID with pagination support
 // @Tags deployments
@@ -150,19 +141,10 @@ func (h *DeploymentHandler) GetDeploymentByID(c *gin.Context) {
 // @Failure 400 {object} map[string]string
 // @Failure 500 {object} map[string]string
 // @Router /projects/{project_id}/diagrams/{diagram_id}/deployments [get]
-func (h *DeploymentHandler) ListDeploymentsByDiagramID(c *gin.Context) {
+func (h *DeploymentHandler) ListByDiagramID(c *gin.Context) {
 	ctx := c.Request.Context()
-	diagramIDStr := c.Param("diagram_id")
-	diagramID, err := strconv.ParseUint(diagramIDStr, 10, 32)
-	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid diagram ID"})
-		return
-	}
-
-	projectIDStr := c.Param("project_id")
-	projectID, err := strconv.ParseUint(projectIDStr, 10, 32)
-	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid project ID"})
+	projectID, diagramID, ok := h.parseParentPathParams(c)
+	if !ok {
 		return
 	}
 
@@ -173,9 +155,9 @@ func (h *DeploymentHandler) ListDeploymentsByDiagramID(c *gin.Context) {
 	}
 	query.SetDefaults()
 
-	deployments, total, err := h.deploymentService.ListDeploymentsByDiagramID(ctx, uint(projectID), uint(diagramID), query.Page, query.Limit)
+	deployments, total, err := h.deploymentService.ListByDiagramID(ctx, projectID, diagramID, query.Page, query.Limit)
 	if err != nil {
-		h.logger.Error("Failed to list deployments", slog.Uint64("diagram_id", diagramID), slog.String("error", err.Error()))
+		h.logger.Error("Failed to list deployments", slog.Uint64("diagram_id", uint64(diagramID)), slog.String("error", err.Error()))
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "An unexpected error occurred"})
 		return
 	}
@@ -184,7 +166,7 @@ func (h *DeploymentHandler) ListDeploymentsByDiagramID(c *gin.Context) {
 		Total: total,
 		Page:  query.Page,
 		Limit: query.Limit,
-		Data:  dto.ToDeploymentResponseList(deployments, uint(projectID)),
+		Data:  dto.ToDeploymentResponseList(deployments, projectID),
 	})
 }
 
@@ -396,18 +378,27 @@ func (h *DeploymentHandler) Logs(c *gin.Context) {
 	c.JSON(http.StatusOK, dto.ToLogEntryResponseList(logs))
 }
 
-func (h *DeploymentHandler) parsePathParams(c *gin.Context) (projectID, diagramID, deploymentID uint, ok bool) {
-	diagramIDStr := c.Param("diagram_id")
-	dID, err := strconv.ParseUint(diagramIDStr, 10, 32)
-	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid diagram ID"})
-		return 0, 0, 0, false
-	}
-
+func (h *DeploymentHandler) parseParentPathParams(c *gin.Context) (projectID, diagramID uint, ok bool) {
 	projectIDStr := c.Param("project_id")
 	pID, err := strconv.ParseUint(projectIDStr, 10, 32)
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid project ID"})
+		return 0, 0, false
+	}
+
+	diagramIDStr := c.Param("diagram_id")
+	dID, err := strconv.ParseUint(diagramIDStr, 10, 32)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid diagram ID"})
+		return 0, 0, false
+	}
+
+	return uint(pID), uint(dID), true
+}
+
+func (h *DeploymentHandler) parsePathParams(c *gin.Context) (projectID, diagramID, deploymentID uint, ok bool) {
+	pID, dID, ok := h.parseParentPathParams(c)
+	if !ok {
 		return 0, 0, 0, false
 	}
 
@@ -418,5 +409,5 @@ func (h *DeploymentHandler) parsePathParams(c *gin.Context) (projectID, diagramI
 		return 0, 0, 0, false
 	}
 
-	return uint(pID), uint(dID), uint(depID), true
+	return pID, dID, uint(depID), true
 }

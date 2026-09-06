@@ -27,7 +27,7 @@ func TestTargetService_CRUD_And_Rotation(t *testing.T) {
 	target, err := domain.NewTarget("Production AWS", domain.ProviderAWS, creds)
 	assert.NoError(t, err)
 
-	created, err := service.CreateTarget(ctx, target)
+	created, err := service.Create(ctx, target)
 	assert.NoError(t, err)
 	assert.NotZero(t, created.ID)
 	assert.Equal(t, "Production AWS", created.Name)
@@ -40,14 +40,14 @@ func TestTargetService_CRUD_And_Rotation(t *testing.T) {
 	assert.Equal(t, "Production AWS", model.Name)
 
 	// 2. Get Target by ID
-	fetched, err := service.GetTargetByID(ctx, created.ID)
+	fetched, err := service.GetByID(ctx, created.ID)
 	assert.NoError(t, err)
 	assert.Equal(t, created.ID, fetched.ID)
 	assert.Equal(t, "Production AWS", fetched.Name)
 
 	// 3. Update Target Name (credentials are not modified)
 	newName := "Production AWS Primary"
-	updated, err := service.UpdateTarget(ctx, created.ID, &newName)
+	updated, err := service.Update(ctx, created.ID, &newName)
 	assert.NoError(t, err)
 	assert.Equal(t, "Production AWS Primary", updated.Name)
 
@@ -64,15 +64,15 @@ func TestTargetService_CRUD_And_Rotation(t *testing.T) {
 	assert.Equal(t, "AKIAEXAMPLEROTATED", rotated.Credentials.(domain.AwsAccessKeyCredentials).AccessKey)
 
 	// 5. List Targets
-	targets, total, err := service.ListTargets(ctx, 1, 10)
+	targets, total, err := service.List(ctx, 1, 10)
 	assert.NoError(t, err)
 	assert.Equal(t, int64(1), total)
 	assert.Len(t, targets, 1)
 
 	// 6. Delete Target
-	err = service.DeleteTarget(ctx, created.ID)
+	err = service.Delete(ctx, created.ID)
 	assert.NoError(t, err)
 
-	_, err = service.GetTargetByID(ctx, created.ID)
+	_, err = service.GetByID(ctx, created.ID)
 	assert.ErrorIs(t, err, domain.ErrNotFound)
 }

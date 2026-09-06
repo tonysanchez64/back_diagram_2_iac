@@ -17,7 +17,7 @@ const docTemplate = `{
     "paths": {
         "/projects": {
             "get": {
-                "description": "Get all projects in the system with pagination support",
+                "description": "Get all projects for the authenticated user with pagination support",
                 "produces": [
                     "application/json"
                 ],
@@ -1742,9 +1742,6 @@ const docTemplate = `{
                 },
                 "target_id": {
                     "type": "integer"
-                },
-                "updated_at": {
-                    "type": "string"
                 }
             }
         },

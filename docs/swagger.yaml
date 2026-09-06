@@ -109,8 +109,6 @@ definitions:
         type: string
       target_id:
         type: integer
-      updated_at:
-        type: string
     type: object
   dto.DiagramDataRequest:
     properties:
@@ -285,7 +283,7 @@ info:
 paths:
   /projects:
     get:
-      description: Get all projects in the system with pagination support
+      description: Get all projects for the authenticated user with pagination support
       parameters:
       - default: 1
         description: Page number

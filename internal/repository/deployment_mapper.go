@@ -18,6 +18,7 @@ func toDomainDeployment(m *models.DeploymentModel) *domain.Deployment {
 		UpdatedAt:    m.UpdatedAt,
 		DiagramID:    m.DiagramID,
 		TargetID:     m.TargetID,
+		ProviderID:   m.ProviderID,
 		Status:       m.Status,
 		StatusReason: m.StatusReason,
 	}
@@ -37,6 +38,7 @@ func toEntityDeployment(d *domain.Deployment) *models.DeploymentModel {
 		},
 		DiagramID:    d.DiagramID,
 		TargetID:     d.TargetID,
+		ProviderID:   d.ProviderID,
 		Status:       d.Status,
 		StatusReason: d.StatusReason,
 	}

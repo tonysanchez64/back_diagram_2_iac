@@ -30,7 +30,7 @@ type DeployerFactory interface {
 }
 
 type DiagramReader interface {
-	GetByID(ctx context.Context, id uint, projectID uint) (*domain.Diagram, error)
+	GetByID(ctx context.Context, id uint, projectID uint, userID string) (*domain.Diagram, error)
 }
 
 type DeploymentService struct {
@@ -51,22 +51,31 @@ func NewDeploymentService(deploymentRepo DeploymentRepository, deployerFactory D
 	}
 }
 
-func (s *DeploymentService) Deploy(ctx context.Context, diagramID, targetID, projectID uint) (*domain.Deployment, error) {
-	
-	deployment := domain.NewDeployment(diagramID, targetID)
+func (s *DeploymentService) Deploy(ctx context.Context, diagramID, targetID, projectID uint, userID string) (*domain.Deployment, error) {
+	diagram, err := s.diagramReader.GetByID(ctx, diagramID, projectID, userID)
+	if err != nil {
+		return nil, fmt.Errorf("DeploymentService.Deploy - diagram not found or access denied: %w", err)
+	}
+
+	target, err := s.targetReader.GetByID(ctx, targetID, userID)
+	if err != nil {
+		return nil, fmt.Errorf("DeploymentService.Deploy - target not found or access denied: %w", err)
+	}
+
+	deployment := domain.NewDeployment(diagram.ID, target.ID)
 	if err := s.deploymentRepo.Create(ctx, deployment); err != nil {
-        return nil, err
-    }
+		return nil, err
+	}
 
 	go func() {
-		s.executeDeploymentProcess(context.Background(), deployment.ID, projectID)
+		s.executeDeploymentProcess(context.Background(), deployment.ID, projectID, userID)
 	}()
-	
+
 	return deployment, nil
 }
 
-func (s *DeploymentService) Cancel(ctx context.Context, deploymentID, projectID, diagramID uint) error {
-	dep, err := s.GetByID(ctx, deploymentID, projectID, diagramID)
+func (s *DeploymentService) Cancel(ctx context.Context, deploymentID, projectID, diagramID uint, userID string) error {
+	dep, err := s.GetByID(ctx, deploymentID, projectID, diagramID, userID)
 	if err != nil {
 		return fmt.Errorf("DeploymentService.Cancel - error getting deployment: %w", err)
 	}
@@ -74,7 +83,7 @@ func (s *DeploymentService) Cancel(ctx context.Context, deploymentID, projectID,
 		return fmt.Errorf("DeploymentService.Cancel - %w: cannot cancel deployment with status %s", domain.ErrInvalidData, dep.Status)
 	}
 
-	target, err := s.targetReader.GetByID(ctx, dep.TargetID)
+	target, err := s.targetReader.GetByID(ctx, dep.TargetID, userID)
 	if err != nil {
 		return fmt.Errorf("DeploymentService.Cancel - error getting target: %w", err)
 	}
@@ -97,17 +106,21 @@ func (s *DeploymentService) Cancel(ctx context.Context, deploymentID, projectID,
 	return nil
 }
 
-func (s *DeploymentService) SyncStatus(ctx context.Context, deploymentID, projectID, diagramID uint) (*domain.Deployment, error) {
-	dep, err := s.GetByID(ctx, deploymentID, projectID, diagramID)
+func (s *DeploymentService) SyncStatus(ctx context.Context, deploymentID, projectID, diagramID uint, userID string) (*domain.Deployment, error) {
+	dep, err := s.GetByID(ctx, deploymentID, projectID, diagramID, userID)
 	if err != nil {
 		return nil, fmt.Errorf("DeploymentService.SyncStatus - error getting deployment: %w", err)
 	}
-	
-	if dep.Status == domain.DeploymentStatusSuccess || dep.Status == domain.DeploymentStatusFailed {
+
+	if dep.ProviderID == "" || dep.Status == domain.DeploymentStatusPending {
 		return dep, nil
 	}
 
-	target, err := s.targetReader.GetByID(ctx, dep.TargetID)
+	if dep.Status == domain.DeploymentStatusSuccess || dep.Status == domain.DeploymentStatusFailed || dep.Status == domain.DeploymentStatusDestroyed || dep.Status == domain.DeploymentStatusCancelled {
+		return dep, nil
+	}
+
+	target, err := s.targetReader.GetByID(ctx, dep.TargetID, userID)
 	if err != nil {
 		return nil, fmt.Errorf("DeploymentService.SyncStatus - error getting target: %w", err)
 	}
@@ -136,16 +149,16 @@ func (s *DeploymentService) SyncStatus(ctx context.Context, deploymentID, projec
 	return dep, nil
 }
 
-func (s *DeploymentService) Destroy(ctx context.Context, deploymentID, projectID, diagramID uint) (*domain.Deployment, error) {
-	dep, err := s.GetByID(ctx, deploymentID, projectID, diagramID)
+func (s *DeploymentService) Destroy(ctx context.Context, deploymentID, projectID, diagramID uint, userID string) (*domain.Deployment, error) {
+	dep, err := s.GetByID(ctx, deploymentID, projectID, diagramID, userID)
 	if err != nil {
 		return nil, fmt.Errorf("DeploymentService.Destroy - error getting deployment: %w", err)
 	}
-	if dep.Status == domain.DeploymentStatusDestroyed || dep.Status == domain.DeploymentStatusFailed || dep.Status == domain.DeploymentStatusCancelled {
+	if dep.Status == domain.DeploymentStatusDestroyed || dep.Status == domain.DeploymentStatusDestroying || dep.Status == domain.DeploymentStatusCancelled {
 		return dep, nil
 	}
 
-	if err := dep.TransitionTo(domain.DeploymentStatusPending); err != nil {
+	if err := dep.TransitionTo(domain.DeploymentStatusDestroying); err != nil {
 		return nil, fmt.Errorf("DeploymentService.Destroy - error transitioning status: %w", err)
 	}
 	if err := s.deploymentRepo.UpdateStatus(ctx, dep.ID, dep.Status, "Destroy requested"); err != nil {
@@ -153,14 +166,14 @@ func (s *DeploymentService) Destroy(ctx context.Context, deploymentID, projectID
 	}
 
 	go func() {
-		s.executeDestroyProcess(context.Background(), dep, projectID)
+		s.executeDestroyProcess(context.Background(), dep, projectID, userID)
 	}()
 
 	return dep, nil
 }
 
-func (s *DeploymentService) Logs(ctx context.Context, deploymentID, projectID, diagramID uint) ([]domain.LogEntry, error) {
-	dep, err := s.GetByID(ctx, deploymentID, projectID, diagramID)
+func (s *DeploymentService) Logs(ctx context.Context, deploymentID, projectID, diagramID uint, userID string) ([]domain.LogEntry, error) {
+	dep, err := s.GetByID(ctx, deploymentID, projectID, diagramID, userID)
 	if err != nil {
 		return nil, fmt.Errorf("DeploymentService.Logs - error getting deployment: %w", err)
 	}
@@ -175,7 +188,7 @@ func (s *DeploymentService) Logs(ctx context.Context, deploymentID, projectID, d
 		}, nil
 	}
 
-	target, err := s.targetReader.GetByID(ctx, dep.TargetID)
+	target, err := s.targetReader.GetByID(ctx, dep.TargetID, userID)
 	if err != nil {
 		return nil, fmt.Errorf("DeploymentService.Logs - error getting target: %w", err)
 	}
@@ -192,8 +205,8 @@ func (s *DeploymentService) Logs(ctx context.Context, deploymentID, projectID, d
 	return logs, nil
 }
 
-func (s *DeploymentService) GetByID(ctx context.Context, id uint, projectID, diagramID uint) (*domain.Deployment, error) {
-	_, err := s.diagramReader.GetByID(ctx, diagramID, projectID)
+func (s *DeploymentService) GetByID(ctx context.Context, id uint, projectID, diagramID uint, userID string) (*domain.Deployment, error) {
+	_, err := s.diagramReader.GetByID(ctx, diagramID, projectID, userID)
 	if err != nil {
 		return nil, fmt.Errorf("DeploymentService.GetByID - error getting diagram: %w", err)
 	}
@@ -207,8 +220,8 @@ func (s *DeploymentService) GetByID(ctx context.Context, id uint, projectID, dia
 	return deployment, nil
 }
 
-func (s *DeploymentService) ListByDiagramID(ctx context.Context, projectID, diagramID uint, page, limit int) ([]*domain.Deployment, int64, error) {
-	_, err := s.diagramReader.GetByID(ctx, diagramID, projectID)
+func (s *DeploymentService) ListByDiagramID(ctx context.Context, projectID, diagramID uint, userID string, page, limit int) ([]*domain.Deployment, int64, error) {
+	_, err := s.diagramReader.GetByID(ctx, diagramID, projectID, userID)
 	if err != nil {
 		return nil, 0, fmt.Errorf("DeploymentService.ListByDiagramID - error listing deployments: %w", err)
 	}
@@ -219,55 +232,55 @@ func (s *DeploymentService) ListByDiagramID(ctx context.Context, projectID, diag
 	return deployments, total, nil
 }
 
-func (s *DeploymentService) executeDeploymentProcess(ctx context.Context, deploymentID, projectID uint) {
-    dep, err := s.deploymentRepo.GetByID(ctx, deploymentID)
-    if err != nil {
-        s.failDeployment(ctx, deploymentID, "Deployment configuration not found")
+func (s *DeploymentService) executeDeploymentProcess(ctx context.Context, deploymentID, projectID uint, userID string) {
+	dep, err := s.deploymentRepo.GetByID(ctx, deploymentID)
+	if err != nil {
+		s.failDeployment(ctx, deploymentID, "Deployment configuration not found")
 		return
-    }
+	}
 
-    diagram, err := s.diagramReader.GetByID(ctx, dep.DiagramID, projectID)
+	diagram, err := s.diagramReader.GetByID(ctx, dep.DiagramID, projectID, userID)
 	if err != nil {
 		s.failDeployment(ctx, deploymentID, "Error getting diagram")
 		return
 	}
 
-	target, err := s.targetReader.GetByID(ctx, dep.TargetID)
+	target, err := s.targetReader.GetByID(ctx, dep.TargetID, userID)
 	if err != nil {
 		s.failDeployment(ctx, deploymentID, "Target configuration not found")
 		return
 	}
 
-    deployer, err := s.deployerFactory.GetDeployer(target.Provider)
-    if err != nil {
-        s.failDeployment(ctx, deploymentID, "Infrastructure provider is not supported")
+	deployer, err := s.deployerFactory.GetDeployer(target.Provider)
+	if err != nil {
+		s.failDeployment(ctx, deploymentID, "Infrastructure provider is not supported")
 		return
-    }
+	}
 
-    providerID, err := deployer.Deploy(ctx, diagram, target)
-    if err != nil {
-        s.failDeployment(ctx, deploymentID, "Error deploying infrastructure")
+	providerID, err := deployer.Deploy(ctx, diagram, target)
+	if err != nil {
+		s.failDeployment(ctx, deploymentID, "Error deploying infrastructure")
 		return
-    }
+	}
 
 	err = s.deploymentRepo.UpdateExecutionDetails(ctx, dep.ID, providerID, domain.DeploymentStatusRunning, "Infrastructure deploying")
-    if err != nil {
-        s.logger.Error("DeploymentService.Deploy - error updating status",
+	if err != nil {
+		s.logger.Error("DeploymentService.Deploy - error updating status",
 			slog.Uint64("deployment_id", uint64(deploymentID)),
 			slog.String("error", err.Error()),
 		)
 		return
-    }
+	}
 }
 
-func (s *DeploymentService) executeDestroyProcess(ctx context.Context, dep *domain.Deployment, projectID uint) {
-	diagram, err := s.diagramReader.GetByID(ctx, dep.DiagramID, projectID)
+func (s *DeploymentService) executeDestroyProcess(ctx context.Context, dep *domain.Deployment, projectID uint, userID string) {
+	diagram, err := s.diagramReader.GetByID(ctx, dep.DiagramID, projectID, userID)
 	if err != nil {
 		s.failDeployment(ctx, dep.ID, "Error getting diagram")
 		return
 	}
 
-	target, err := s.targetReader.GetByID(ctx, dep.TargetID)
+	target, err := s.targetReader.GetByID(ctx, dep.TargetID, userID)
 	if err != nil {
 		s.failDeployment(ctx, dep.ID, "Error getting target")
 		return

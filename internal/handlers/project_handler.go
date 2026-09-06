@@ -14,10 +14,10 @@ import (
 
 type ProjectService interface {
 	Create(ctx context.Context, project *domain.Project) (*domain.Project, error)
-	GetByID(ctx context.Context, id uint) (*domain.Project, error)
-	UpdateMetadata(ctx context.Context, id uint, name *string, description *string) (*domain.Project, error)
-	Delete(ctx context.Context, id uint) error
-	List(ctx context.Context, page, limit int) ([]*domain.Project, int64, error)
+	GetByID(ctx context.Context, id uint, userID string) (*domain.Project, error)
+	UpdateMetadata(ctx context.Context, id uint, userID string, name *string, description *string) (*domain.Project, error)
+	Delete(ctx context.Context, id uint, userID string) error
+	List(ctx context.Context, userID string, page, limit int) ([]*domain.Project, int64, error)
 }
 
 // Handler for project-related HTTP requests
@@ -52,7 +52,15 @@ func (h *ProjectHandler) Create(c *gin.Context) {
 		return
 	}
 
+	userID, _ := c.Get("userID")
+	userIDStr, ok := userID.(string)
+	if !ok || userIDStr == "" {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "Unauthorized"})
+		return
+	}
+
 	project := createDTO.ToModel()
+	project.UserID = userIDStr
 
 	createdProject, err := h.projectService.Create(ctx, project)
 	if err != nil {
@@ -87,7 +95,14 @@ func (h *ProjectHandler) GetByID(c *gin.Context) {
 	}
 	ctx := c.Request.Context()
 
-	project, err := h.projectService.GetByID(ctx, projectID)
+	userID, _ := c.Get("userID")
+	userIDStr, ok := userID.(string)
+	if !ok || userIDStr == "" {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "Unauthorized"})
+		return
+	}
+
+	project, err := h.projectService.GetByID(ctx, projectID, userIDStr)
 	if err != nil {
 		if errors.Is(err, domain.ErrNotFound) {
 			h.logger.Warn("Project not found", slog.Uint64("project_id", uint64(projectID)), slog.String("error", err.Error()))
@@ -122,13 +137,20 @@ func (h *ProjectHandler) UpdateMetadata(c *gin.Context) {
 	}
 	ctx := c.Request.Context()
 
+	userID, _ := c.Get("userID")
+	userIDStr, ok := userID.(string)
+	if !ok || userIDStr == "" {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "Unauthorized"})
+		return
+	}
+
 	var updateDTO dto.UpdateProjectMetadataRequest
 	if err := c.ShouldBindJSON(&updateDTO); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request body"})
 		return
 	}
 
-	updatedProject, err := h.projectService.UpdateMetadata(ctx, projectID, updateDTO.Name, updateDTO.Description)
+	updatedProject, err := h.projectService.UpdateMetadata(ctx, projectID, userIDStr, updateDTO.Name, updateDTO.Description)
 	if err != nil {
 		if errors.Is(err, domain.ErrNotFound) {
 			h.logger.Warn("Project not found for update", slog.Uint64("project_id", uint64(projectID)), slog.String("error", err.Error()))
@@ -162,7 +184,14 @@ func (h *ProjectHandler) Delete(c *gin.Context) {
 	}
 	ctx := c.Request.Context()
 
-	if err := h.projectService.Delete(ctx, projectID); err != nil {
+	userID, _ := c.Get("userID")
+	userIDStr, ok := userID.(string)
+	if !ok || userIDStr == "" {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "Unauthorized"})
+		return
+	}
+
+	if err := h.projectService.Delete(ctx, projectID, userIDStr); err != nil {
 		if errors.Is(err, domain.ErrNotFound) {
 			h.logger.Warn("Project not found for deletion", slog.Uint64("project_id", uint64(projectID)), slog.String("error", err.Error()))
 			c.JSON(http.StatusNotFound, gin.H{"error": "Project not found"})
@@ -180,7 +209,7 @@ func (h *ProjectHandler) Delete(c *gin.Context) {
 
 // List handles listing all projects
 // @Summary List all projects
-// @Description Get all projects in the system with pagination support
+// @Description Get all projects for the authenticated user with pagination support
 // @Tags projects
 // @Produce json
 // @Param page query int false "Page number" default(1)
@@ -198,7 +227,14 @@ func (h *ProjectHandler) List(c *gin.Context) {
 	}
 	query.SetDefaults()
 
-	projects, total, err := h.projectService.List(ctx, query.Page, query.Limit)
+	userID, _ := c.Get("userID")
+	userIDStr, ok := userID.(string)
+	if !ok || userIDStr == "" {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "Unauthorized"})
+		return
+	}
+
+	projects, total, err := h.projectService.List(ctx, userIDStr, query.Page, query.Limit)
 	if err != nil {
 		h.logger.Error("Failed to list projects", slog.String("error", err.Error()))
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "An unexpected error occurred"})

@@ -51,6 +51,7 @@ var validDeploymentTransitions = map[DeploymentStatus][]DeploymentStatus{
 	DeploymentStatusFailed: {
 		DeploymentStatusPending,
 		DeploymentStatusRunning,
+		DeploymentStatusDestroying,
 	},
 	DeploymentStatusCancelled: {},
 	DeploymentStatusDestroyed: {},

@@ -2,6 +2,7 @@ package domain
 
 import (
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -16,6 +17,7 @@ const (
 
 type Target struct {
 	ID          uint
+	UserID      string
 	CreatedAt   time.Time
 	UpdatedAt   time.Time
 	DeletedAt   *time.Time
@@ -24,8 +26,9 @@ type Target struct {
 	Credentials Credentials
 }
 
-func NewTarget(name string, provider Provider, creds Credentials) (*Target, error) {
+func NewTarget(userID string, name string, provider Provider, creds Credentials) (*Target, error) {
 	t := &Target{
+		UserID:      userID,
 		Name:        name,
 		Provider:    provider,
 		Credentials: creds,
@@ -37,6 +40,9 @@ func NewTarget(name string, provider Provider, creds Credentials) (*Target, erro
 }
 
 func (t *Target) Validate() error {
+	if strings.TrimSpace(t.UserID) == "" {
+		return fmt.Errorf("%w: target must belong to a user", ErrInvalidData)
+	}
 	if t.Name == "" {
 		return fmt.Errorf("%w: target name cannot be empty", ErrInvalidData)
 	}

@@ -48,6 +48,7 @@ func toDomainTarget(m *models.TargetModel, encryptor crypto.Encryptor) (*domain.
 
 	return &domain.Target{
 		ID:          m.ID,
+		UserID:      m.UserID,
 		CreatedAt:   m.CreatedAt,
 		UpdatedAt:   m.UpdatedAt,
 		DeletedAt:   deletedAt,
@@ -92,6 +93,7 @@ func toEntityTarget(d *domain.Target, encryptor crypto.Encryptor) (*models.Targe
 			UpdatedAt: d.UpdatedAt,
 			DeletedAt: gormDeletedAt,
 		},
+		UserID:      d.UserID,
 		Name:        d.Name,
 		Provider:    d.Provider,
 		Credentials: credsStr,

@@ -23,6 +23,7 @@ import (
 	"github.com/tonysanchez64/diagram2iac/internal/engine/validator/provider/static"
 	"github.com/tonysanchez64/diagram2iac/internal/handlers"
 	"github.com/tonysanchez64/diagram2iac/internal/logger"
+	"github.com/tonysanchez64/diagram2iac/internal/middleware"
 	"github.com/tonysanchez64/diagram2iac/internal/repository"
 	"github.com/tonysanchez64/diagram2iac/internal/services"
 	"gorm.io/gorm"
@@ -70,6 +71,20 @@ func main() {
 	// Initialize Handlers passing injected logger
 	projectHandler, diagramHandler, targetHandler, deploymentHandler := initHandlers(projectService, diagramService, targetService, deploymentService, log)
 
+	// Initialize Auth Middleware with Zitadel JWKS
+	authConfig := middleware.AuthConfig{
+		JwksURL:          cfg.ZitadelJwksURL,
+		ExpectedIssuer:   cfg.ZitadelIssuer,
+		ExpectedAudience: cfg.ZitadelAudience,
+	}
+	authInitCtx, authCancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer authCancel()
+	authMw, err := middleware.NewAuthMiddleware(authInitCtx, authConfig, log)
+	if err != nil {
+		log.Error("❌ Critical security error: Failed to initialize Zitadel JWKS (fail-closed)", slog.String("error", err.Error()))
+		os.Exit(1)
+	}
+
 	// Create Gin Router and define Routes
 	r := gin.Default()
 	r.Use(cors.New(cors.Config{
@@ -80,7 +95,7 @@ func main() {
 		AllowCredentials: true,
 		MaxAge:           12 * time.Hour,
 	}))
-	setupRoutes(r, projectHandler, diagramHandler, targetHandler, deploymentHandler)
+	setupRoutes(r, authMw, projectHandler, diagramHandler, targetHandler, deploymentHandler)
 
 	// Configure HTTP Server
 	srv := &http.Server{
@@ -149,11 +164,12 @@ func initHandlers(projectService handlers.ProjectService, diagramService handler
 }
 
 // setupRoutes maps routes groups to their handlers.
-func setupRoutes(r *gin.Engine, projectHandler *handlers.ProjectHandler, diagramHandler *handlers.DiagramHandler, targetHandler *handlers.TargetHandler, deploymentHandler *handlers.DeploymentHandler) {
+func setupRoutes(r *gin.Engine, authMw *middleware.AuthMiddleware, projectHandler *handlers.ProjectHandler, diagramHandler *handlers.DiagramHandler, targetHandler *handlers.TargetHandler, deploymentHandler *handlers.DeploymentHandler) {
 	// Register Swagger UI handler at /swagger/*any
 	r.GET("/swagger/*any", ginSwagger.WrapHandler(swaggerFiles.Handler))
 
 	api := r.Group("/api/v1")
+	api.Use(authMw.RequireAuth())
 	{
 		// Project Routes
 		projects := api.Group("/projects")

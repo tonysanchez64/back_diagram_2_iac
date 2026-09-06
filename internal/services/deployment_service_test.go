@@ -36,8 +36,9 @@ func TestDeploymentService_Initialization(t *testing.T) {
 func TestDeploymentService_ListDeploymentsByDiagramID(t *testing.T) {
 	service, depRepo, diagRepo, projRepo := setupDeploymentTestServices(t)
 	ctx := context.Background()
+	testUserID := "user-dep-test"
 
-	project := &domain.Project{Name: "Proj 1"}
+	project := &domain.Project{Name: "Proj 1", UserID: testUserID}
 	err := projRepo.Create(ctx, project)
 	assert.NoError(t, err)
 
@@ -52,17 +53,22 @@ func TestDeploymentService_ListDeploymentsByDiagramID(t *testing.T) {
 		assert.NoError(t, err)
 	}
 
-	deployments, total, err := service.ListByDiagramID(ctx, project.ID, diagram.ID, 1, 10)
+	deployments, total, err := service.ListByDiagramID(ctx, project.ID, diagram.ID, testUserID, 1, 10)
 	assert.NoError(t, err)
 	assert.Equal(t, int64(3), total)
 	assert.Len(t, deployments, 3)
+
+	// User-level Anti-IDOR: another user cannot list deployments of this project
+	_, _, err = service.ListByDiagramID(ctx, project.ID, diagram.ID, "attacker-user", 1, 10)
+	assert.Error(t, err)
 }
 
 func TestDeploymentService_GetDeploymentByID(t *testing.T) {
 	service, depRepo, diagRepo, projRepo := setupDeploymentTestServices(t)
 	ctx := context.Background()
+	testUserID := "user-dep-test"
 
-	project := &domain.Project{Name: "Proj 1"}
+	project := &domain.Project{Name: "Proj 1", UserID: testUserID}
 	err := projRepo.Create(ctx, project)
 	assert.NoError(t, err)
 
@@ -78,20 +84,25 @@ func TestDeploymentService_GetDeploymentByID(t *testing.T) {
 	err = depRepo.Create(ctx, d)
 	assert.NoError(t, err)
 
-	// 1. Success case matching diagram ID
-	found, err := service.GetByID(ctx, d.ID, project.ID, diagram1.ID)
+	// 1. Success case matching diagram ID and owner user
+	found, err := service.GetByID(ctx, d.ID, project.ID, diagram1.ID, testUserID)
 	assert.NoError(t, err)
 	assert.NotNil(t, found)
 	assert.Equal(t, d.ID, found.ID)
 
-	// 2. Mismatch diagram ID (IDOR prevention)
-	mismatch, err := service.GetByID(ctx, d.ID, project.ID, diagram2.ID)
+	// 2. Mismatch diagram ID (Diagram-level IDOR prevention)
+	mismatch, err := service.GetByID(ctx, d.ID, project.ID, diagram2.ID, testUserID)
 	assert.Error(t, err)
 	assert.Nil(t, mismatch)
 	assert.ErrorIs(t, err, domain.ErrAccessDenied)
 
-	// 3. Not found
-	notFound, err := service.GetByID(ctx, 99999, project.ID, diagram1.ID)
+	// 3. Mismatch user ID (User-level IDOR prevention)
+	unauthorized, err := service.GetByID(ctx, d.ID, project.ID, diagram1.ID, "attacker-user")
+	assert.Error(t, err)
+	assert.Nil(t, unauthorized)
+
+	// 4. Not found
+	notFound, err := service.GetByID(ctx, 99999, project.ID, diagram1.ID, testUserID)
 	assert.Error(t, err)
 	assert.Nil(t, notFound)
 	assert.ErrorIs(t, err, domain.ErrNotFound)
@@ -143,5 +154,89 @@ func TestDeployment_CanCancelAndIsTerminal(t *testing.T) {
 	_ = dep.TransitionTo(domain.DeploymentStatusCancelled)
 	assert.False(t, dep.CanCancel())
 	assert.True(t, dep.IsTerminal())
+}
+
+func TestDeploymentService_Deploy_AntiIDOR(t *testing.T) {
+	service, depRepo, diagRepo, projRepo := setupDeploymentTestServices(t)
+	ctx := context.Background()
+	ownerUser := "owner-user-123"
+	attackerUser := "attacker-user-456"
+
+	project := &domain.Project{Name: "Owner Proj", UserID: ownerUser}
+	err := projRepo.Create(ctx, project)
+	assert.NoError(t, err)
+
+	diagram := &domain.Diagram{Name: "Owner Diag", ProjectID: project.ID, Status: domain.DiagramStatusDraft}
+	err = diagRepo.Create(ctx, diagram)
+	assert.NoError(t, err)
+
+	// Attempting to deploy on owner's diagram by attacker should be rejected
+	_, err = service.Deploy(ctx, diagram.ID, 1, project.ID, attackerUser)
+	assert.Error(t, err)
+
+	// Verify no deployment was persisted to DB
+	deployments, total, err := depRepo.ListByDiagramID(ctx, diagram.ID, 1, 10)
+	assert.NoError(t, err)
+	assert.Equal(t, int64(0), total)
+	assert.Empty(t, deployments)
+}
+
+func TestDeploymentService_Destroy_StateTransition(t *testing.T) {
+	service, depRepo, diagRepo, projRepo := setupDeploymentTestServices(t)
+	ctx := context.Background()
+	testUserID := "destroy-test-user"
+
+	project := &domain.Project{Name: "Destroy Proj", UserID: testUserID}
+	err := projRepo.Create(ctx, project)
+	assert.NoError(t, err)
+
+	diagram := &domain.Diagram{Name: "Destroy Diag", ProjectID: project.ID, Status: domain.DiagramStatusDraft}
+	err = diagRepo.Create(ctx, diagram)
+	assert.NoError(t, err)
+
+	// Test Destroy from SUCCESS state
+	dep := domain.NewDeployment(diagram.ID, 1)
+	dep.Status = domain.DeploymentStatusSuccess
+	err = depRepo.Create(ctx, dep)
+	assert.NoError(t, err)
+
+	destroyed, err := service.Destroy(ctx, dep.ID, project.ID, diagram.ID, testUserID)
+	assert.NoError(t, err)
+	assert.Equal(t, domain.DeploymentStatusDestroying, destroyed.Status)
+
+	// Test Destroy from RUNNING state
+	depRunning := domain.NewDeployment(diagram.ID, 1)
+	depRunning.Status = domain.DeploymentStatusRunning
+	err = depRepo.Create(ctx, depRunning)
+	assert.NoError(t, err)
+
+	destroyedRunning, err := service.Destroy(ctx, depRunning.ID, project.ID, diagram.ID, testUserID)
+	assert.NoError(t, err)
+	assert.Equal(t, domain.DeploymentStatusDestroying, destroyedRunning.Status)
+}
+
+func TestDeploymentService_SyncStatus_EmptyProviderID(t *testing.T) {
+	service, depRepo, diagRepo, projRepo := setupDeploymentTestServices(t)
+	ctx := context.Background()
+	testUserID := "sync-test-user"
+
+	project := &domain.Project{Name: "Sync Proj", UserID: testUserID}
+	err := projRepo.Create(ctx, project)
+	assert.NoError(t, err)
+
+	diagram := &domain.Diagram{Name: "Sync Diag", ProjectID: project.ID, Status: domain.DiagramStatusDraft}
+	err = diagRepo.Create(ctx, diagram)
+	assert.NoError(t, err)
+
+	dep := domain.NewDeployment(diagram.ID, 1)
+	dep.ProviderID = ""
+	dep.Status = domain.DeploymentStatusPending
+	err = depRepo.Create(ctx, dep)
+	assert.NoError(t, err)
+
+	// Should not error and should return pending without calling cloud deployer
+	synced, err := service.SyncStatus(ctx, dep.ID, project.ID, diagram.ID, testUserID)
+	assert.NoError(t, err)
+	assert.Equal(t, domain.DeploymentStatusPending, synced.Status)
 }
 

@@ -38,9 +38,9 @@ func (r *GormTargetRepo) Create(ctx context.Context, target *domain.Target) erro
 	return nil
 }
 
-func (r *GormTargetRepo) GetByID(ctx context.Context, id uint) (*domain.Target, error) {
+func (r *GormTargetRepo) GetByID(ctx context.Context, id uint, userID string) (*domain.Target, error) {
 	var entity models.TargetModel
-	if err := r.db.WithContext(ctx).First(&entity, id).Error; err != nil {
+	if err := r.db.WithContext(ctx).Where("id = ? AND user_id = ?", id, userID).First(&entity).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, fmt.Errorf("GormTargetRepo.GetByID - %w: %d", domain.ErrNotFound, id)
 		}
@@ -53,19 +53,28 @@ func (r *GormTargetRepo) GetByID(ctx context.Context, id uint) (*domain.Target, 
 	return target, nil
 }
 
-func (r *GormTargetRepo) Update(ctx context.Context, target *domain.Target) error {
+func (r *GormTargetRepo) Update(ctx context.Context, target *domain.Target, userID string) error {
 	entity, err := toEntityTarget(target, r.encryptor)
 	if err != nil {
 		return fmt.Errorf("GormTargetRepo.Update - error preparing target: %w", err)
 	}
-	if err := r.db.WithContext(ctx).Save(entity).Error; err != nil {
-		return fmt.Errorf("GormTargetRepo.Update - error updating target: %w", err)
+	result := r.db.WithContext(ctx).Model(&models.TargetModel{}).
+		Where("id = ? AND user_id = ?", target.ID, userID).
+		Updates(map[string]interface{}{
+			"name":        entity.Name,
+			"credentials": entity.Credentials,
+		})
+	if result.Error != nil {
+		return fmt.Errorf("GormTargetRepo.Update - error updating target: %w", result.Error)
+	}
+	if result.RowsAffected == 0 {
+		return fmt.Errorf("GormTargetRepo.Update - %w: %d", domain.ErrNotFound, target.ID)
 	}
 	return nil
 }
 
-func (r *GormTargetRepo) Delete(ctx context.Context, id uint) error {
-	result := r.db.WithContext(ctx).Delete(&models.TargetModel{}, id)
+func (r *GormTargetRepo) Delete(ctx context.Context, id uint, userID string) error {
+	result := r.db.WithContext(ctx).Where("id = ? AND user_id = ?", id, userID).Delete(&models.TargetModel{})
 	if result.Error != nil {
 		return fmt.Errorf("GormTargetRepo.Delete - error deleting target: %w", result.Error)
 	}
@@ -75,15 +84,16 @@ func (r *GormTargetRepo) Delete(ctx context.Context, id uint) error {
 	return nil
 }
 
-func (r *GormTargetRepo) List(ctx context.Context, page, limit int) ([]*domain.Target, int64, error) {
+func (r *GormTargetRepo) List(ctx context.Context, userID string, page, limit int) ([]*domain.Target, int64, error) {
 	var entities []models.TargetModel
 	var total int64
 
-	if err := r.db.WithContext(ctx).Model(&models.TargetModel{}).Count(&total).Error; err != nil {
+	query := r.db.WithContext(ctx).Model(&models.TargetModel{}).Where("user_id = ?", userID)
+	if err := query.Count(&total).Error; err != nil {
 		return nil, 0, fmt.Errorf("GormTargetRepo.List - error counting targets: %w", err)
 	}
 
-	if err := r.db.WithContext(ctx).Scopes(database.Paginate(page, limit)).Find(&entities).Error; err != nil {
+	if err := query.Scopes(database.Paginate(page, limit)).Find(&entities).Error; err != nil {
 		return nil, 0, fmt.Errorf("GormTargetRepo.List - error listing targets: %w", err)
 	}
 

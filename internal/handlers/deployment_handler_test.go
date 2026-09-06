@@ -23,68 +23,68 @@ import (
 
 // mockDeploymentService implements handlers.DeploymentService for unit testing the HTTP layer.
 type mockDeploymentService struct {
-	deployFn          func(ctx context.Context, diagramID uint, targetID uint, projectID uint) (*domain.Deployment, error)
-	getByIDFn         func(ctx context.Context, id uint, projectID uint, diagramID uint) (*domain.Deployment, error)
-	listByDiagramIDFn func(ctx context.Context, projectID uint, diagramID uint, page, limit int) ([]*domain.Deployment, int64, error)
-	syncStatusFn      func(ctx context.Context, deploymentID, projectID, diagramID uint) (*domain.Deployment, error)
-	cancelFn          func(ctx context.Context, deploymentID, projectID, diagramID uint) error
-	destroyFn         func(ctx context.Context, deploymentID, projectID, diagramID uint) (*domain.Deployment, error)
-	logsFn            func(ctx context.Context, deploymentID, projectID, diagramID uint) ([]domain.LogEntry, error)
+	deployFn          func(ctx context.Context, diagramID uint, targetID uint, projectID uint, userID string) (*domain.Deployment, error)
+	getByIDFn         func(ctx context.Context, id uint, projectID uint, diagramID uint, userID string) (*domain.Deployment, error)
+	listByDiagramIDFn func(ctx context.Context, projectID uint, diagramID uint, userID string, page, limit int) ([]*domain.Deployment, int64, error)
+	syncStatusFn      func(ctx context.Context, deploymentID, projectID, diagramID uint, userID string) (*domain.Deployment, error)
+	cancelFn          func(ctx context.Context, deploymentID, projectID, diagramID uint, userID string) error
+	destroyFn         func(ctx context.Context, deploymentID, projectID, diagramID uint, userID string) (*domain.Deployment, error)
+	logsFn            func(ctx context.Context, deploymentID, projectID, diagramID uint, userID string) ([]domain.LogEntry, error)
 }
 
-func (m *mockDeploymentService) Deploy(ctx context.Context, diagramID uint, targetID uint, projectID uint) (*domain.Deployment, error) {
+func (m *mockDeploymentService) Deploy(ctx context.Context, diagramID uint, targetID uint, projectID uint, userID string) (*domain.Deployment, error) {
 	if m.deployFn != nil {
-		return m.deployFn(ctx, diagramID, targetID, projectID)
+		return m.deployFn(ctx, diagramID, targetID, projectID, userID)
 	}
 	d := domain.NewDeployment(diagramID, targetID)
 	d.ID = 1
 	return d, nil
 }
 
-func (m *mockDeploymentService) GetByID(ctx context.Context, id uint, projectID uint, diagramID uint) (*domain.Deployment, error) {
+func (m *mockDeploymentService) GetByID(ctx context.Context, id uint, projectID uint, diagramID uint, userID string) (*domain.Deployment, error) {
 	if m.getByIDFn != nil {
-		return m.getByIDFn(ctx, id, projectID, diagramID)
+		return m.getByIDFn(ctx, id, projectID, diagramID, userID)
 	}
 	d := domain.NewDeployment(diagramID, 10)
 	d.ID = id
 	return d, nil
 }
 
-func (m *mockDeploymentService) ListByDiagramID(ctx context.Context, projectID uint, diagramID uint, page, limit int) ([]*domain.Deployment, int64, error) {
+func (m *mockDeploymentService) ListByDiagramID(ctx context.Context, projectID uint, diagramID uint, userID string, page, limit int) ([]*domain.Deployment, int64, error) {
 	if m.listByDiagramIDFn != nil {
-		return m.listByDiagramIDFn(ctx, projectID, diagramID, page, limit)
+		return m.listByDiagramIDFn(ctx, projectID, diagramID, userID, page, limit)
 	}
 	return nil, 0, nil
 }
 
-func (m *mockDeploymentService) SyncStatus(ctx context.Context, deploymentID, projectID, diagramID uint) (*domain.Deployment, error) {
+func (m *mockDeploymentService) SyncStatus(ctx context.Context, deploymentID, projectID, diagramID uint, userID string) (*domain.Deployment, error) {
 	if m.syncStatusFn != nil {
-		return m.syncStatusFn(ctx, deploymentID, projectID, diagramID)
+		return m.syncStatusFn(ctx, deploymentID, projectID, diagramID, userID)
 	}
 	d := domain.NewDeployment(diagramID, 10)
 	d.ID = deploymentID
 	return d, nil
 }
 
-func (m *mockDeploymentService) Cancel(ctx context.Context, deploymentID, projectID, diagramID uint) error {
+func (m *mockDeploymentService) Cancel(ctx context.Context, deploymentID, projectID, diagramID uint, userID string) error {
 	if m.cancelFn != nil {
-		return m.cancelFn(ctx, deploymentID, projectID, diagramID)
+		return m.cancelFn(ctx, deploymentID, projectID, diagramID, userID)
 	}
 	return nil
 }
 
-func (m *mockDeploymentService) Destroy(ctx context.Context, deploymentID, projectID, diagramID uint) (*domain.Deployment, error) {
+func (m *mockDeploymentService) Destroy(ctx context.Context, deploymentID, projectID, diagramID uint, userID string) (*domain.Deployment, error) {
 	if m.destroyFn != nil {
-		return m.destroyFn(ctx, deploymentID, projectID, diagramID)
+		return m.destroyFn(ctx, deploymentID, projectID, diagramID, userID)
 	}
 	d := domain.NewDeployment(diagramID, 10)
 	d.ID = deploymentID
 	return d, nil
 }
 
-func (m *mockDeploymentService) Logs(ctx context.Context, deploymentID, projectID, diagramID uint) ([]domain.LogEntry, error) {
+func (m *mockDeploymentService) Logs(ctx context.Context, deploymentID, projectID, diagramID uint, userID string) ([]domain.LogEntry, error) {
 	if m.logsFn != nil {
-		return m.logsFn(ctx, deploymentID, projectID, diagramID)
+		return m.logsFn(ctx, deploymentID, projectID, diagramID, userID)
 	}
 	return []domain.LogEntry{}, nil
 }
@@ -95,6 +95,10 @@ func setupHandlerRouter(service handlers.DeploymentService) *gin.Engine {
 	handler := handlers.NewDeploymentHandler(service, discardLogger)
 
 	r := gin.New()
+	r.Use(func(c *gin.Context) {
+		c.Set("userID", "user-test-123")
+		c.Next()
+	})
 	api := r.Group("/api/v1")
 	{
 		diagramDeployments := api.Group("/projects/:project_id/diagrams/:diagram_id/deployments")
@@ -117,7 +121,7 @@ func setupHandlerRouter(service handlers.DeploymentService) *gin.Engine {
 
 func TestDeploymentHandler_Deploy_Success(t *testing.T) {
 	service := &mockDeploymentService{
-		deployFn: func(ctx context.Context, diagramID uint, targetID uint, projectID uint) (*domain.Deployment, error) {
+		deployFn: func(ctx context.Context, diagramID uint, targetID uint, projectID uint, userID string) (*domain.Deployment, error) {
 			assert.Equal(t, uint(5), diagramID)
 			assert.Equal(t, uint(10), targetID)
 			assert.Equal(t, uint(1), projectID)
@@ -180,7 +184,7 @@ func TestDeploymentHandler_Deploy_InvalidPathParams(t *testing.T) {
 
 func TestDeploymentHandler_Deploy_NotFound(t *testing.T) {
 	service := &mockDeploymentService{
-		deployFn: func(ctx context.Context, diagramID uint, targetID uint, projectID uint) (*domain.Deployment, error) {
+		deployFn: func(ctx context.Context, diagramID uint, targetID uint, projectID uint, userID string) (*domain.Deployment, error) {
 			return nil, domain.ErrNotFound
 		},
 	}
@@ -198,7 +202,7 @@ func TestDeploymentHandler_Deploy_NotFound(t *testing.T) {
 
 func TestDeploymentHandler_Deploy_InternalError(t *testing.T) {
 	service := &mockDeploymentService{
-		deployFn: func(ctx context.Context, diagramID uint, targetID uint, projectID uint) (*domain.Deployment, error) {
+		deployFn: func(ctx context.Context, diagramID uint, targetID uint, projectID uint, userID string) (*domain.Deployment, error) {
 			return nil, errors.New("database connection failed")
 		},
 	}
@@ -220,7 +224,7 @@ func TestDeploymentHandler_Deploy_InternalError(t *testing.T) {
 
 func TestDeploymentHandler_GetByID_Success(t *testing.T) {
 	service := &mockDeploymentService{
-		getByIDFn: func(ctx context.Context, id uint, projectID uint, diagramID uint) (*domain.Deployment, error) {
+		getByIDFn: func(ctx context.Context, id uint, projectID uint, diagramID uint, userID string) (*domain.Deployment, error) {
 			d := domain.NewDeployment(diagramID, 10)
 			d.ID = id
 			d.StatusReason = "Provisioning resources"
@@ -246,7 +250,7 @@ func TestDeploymentHandler_GetByID_Success(t *testing.T) {
 
 func TestDeploymentHandler_GetByID_NotFound(t *testing.T) {
 	service := &mockDeploymentService{
-		getByIDFn: func(ctx context.Context, id uint, projectID uint, diagramID uint) (*domain.Deployment, error) {
+		getByIDFn: func(ctx context.Context, id uint, projectID uint, diagramID uint, userID string) (*domain.Deployment, error) {
 			return nil, domain.ErrNotFound
 		},
 	}
@@ -272,7 +276,7 @@ func TestDeploymentHandler_GetByID_InvalidIDs(t *testing.T) {
 
 func TestDeploymentHandler_GetByID_InternalError(t *testing.T) {
 	service := &mockDeploymentService{
-		getByIDFn: func(ctx context.Context, id uint, projectID uint, diagramID uint) (*domain.Deployment, error) {
+		getByIDFn: func(ctx context.Context, id uint, projectID uint, diagramID uint, userID string) (*domain.Deployment, error) {
 			return nil, errors.New("db error")
 		},
 	}
@@ -297,7 +301,7 @@ func TestDeploymentHandler_ListByDiagramID_Success(t *testing.T) {
 	d2.ID = 2
 
 	service := &mockDeploymentService{
-		listByDiagramIDFn: func(ctx context.Context, projectID uint, diagramID uint, page, limit int) ([]*domain.Deployment, int64, error) {
+		listByDiagramIDFn: func(ctx context.Context, projectID uint, diagramID uint, userID string, page, limit int) ([]*domain.Deployment, int64, error) {
 			assert.Equal(t, 1, page)
 			assert.Equal(t, 2, limit)
 			return []*domain.Deployment{d1, d2}, 2, nil
@@ -334,7 +338,7 @@ func TestDeploymentHandler_ListByDiagramID_InvalidPagination(t *testing.T) {
 
 func TestDeploymentHandler_ListByDiagramID_EmptyList(t *testing.T) {
 	service := &mockDeploymentService{
-		listByDiagramIDFn: func(ctx context.Context, projectID uint, diagramID uint, page, limit int) ([]*domain.Deployment, int64, error) {
+		listByDiagramIDFn: func(ctx context.Context, projectID uint, diagramID uint, userID string, page, limit int) ([]*domain.Deployment, int64, error) {
 			return []*domain.Deployment{}, 0, nil
 		},
 	}
@@ -355,7 +359,7 @@ func TestDeploymentHandler_ListByDiagramID_EmptyList(t *testing.T) {
 
 func TestDeploymentHandler_ListByDiagramID_InternalError(t *testing.T) {
 	service := &mockDeploymentService{
-		listByDiagramIDFn: func(ctx context.Context, projectID uint, diagramID uint, page, limit int) ([]*domain.Deployment, int64, error) {
+		listByDiagramIDFn: func(ctx context.Context, projectID uint, diagramID uint, userID string, page, limit int) ([]*domain.Deployment, int64, error) {
 			return nil, 0, errors.New("db error")
 		},
 	}
@@ -375,7 +379,7 @@ func TestDeploymentHandler_ListByDiagramID_InternalError(t *testing.T) {
 
 func TestDeploymentHandler_SyncStatus_Success(t *testing.T) {
 	service := &mockDeploymentService{
-		syncStatusFn: func(ctx context.Context, deploymentID, projectID, diagramID uint) (*domain.Deployment, error) {
+		syncStatusFn: func(ctx context.Context, deploymentID, projectID, diagramID uint, userID string) (*domain.Deployment, error) {
 			d := domain.NewDeployment(diagramID, 1)
 			d.ID = deploymentID
 			d.Status = domain.DeploymentStatusSuccess
@@ -402,7 +406,7 @@ func TestDeploymentHandler_SyncStatus_Success(t *testing.T) {
 
 func TestDeploymentHandler_SyncStatus_NotFound(t *testing.T) {
 	service := &mockDeploymentService{
-		syncStatusFn: func(ctx context.Context, deploymentID, projectID, diagramID uint) (*domain.Deployment, error) {
+		syncStatusFn: func(ctx context.Context, deploymentID, projectID, diagramID uint, userID string) (*domain.Deployment, error) {
 			return nil, domain.ErrNotFound
 		},
 	}
@@ -418,7 +422,7 @@ func TestDeploymentHandler_SyncStatus_NotFound(t *testing.T) {
 
 func TestDeploymentHandler_SyncStatus_InternalError(t *testing.T) {
 	service := &mockDeploymentService{
-		syncStatusFn: func(ctx context.Context, deploymentID, projectID, diagramID uint) (*domain.Deployment, error) {
+		syncStatusFn: func(ctx context.Context, deploymentID, projectID, diagramID uint, userID string) (*domain.Deployment, error) {
 			return nil, errors.New("sync failed")
 		},
 	}
@@ -439,7 +443,7 @@ func TestDeploymentHandler_SyncStatus_InternalError(t *testing.T) {
 func TestDeploymentHandler_Cancel_Success(t *testing.T) {
 	called := false
 	service := &mockDeploymentService{
-		cancelFn: func(ctx context.Context, deploymentID, projectID, diagramID uint) error {
+		cancelFn: func(ctx context.Context, deploymentID, projectID, diagramID uint, userID string) error {
 			assert.Equal(t, uint(10), deploymentID)
 			called = true
 			return nil
@@ -463,7 +467,7 @@ func TestDeploymentHandler_Cancel_Success(t *testing.T) {
 
 func TestDeploymentHandler_Cancel_InvalidState(t *testing.T) {
 	service := &mockDeploymentService{
-		cancelFn: func(ctx context.Context, deploymentID, projectID, diagramID uint) error {
+		cancelFn: func(ctx context.Context, deploymentID, projectID, diagramID uint, userID string) error {
 			return fmt.Errorf("%w: cannot cancel finished deployment", domain.ErrInvalidData)
 		},
 	}
@@ -479,7 +483,7 @@ func TestDeploymentHandler_Cancel_InvalidState(t *testing.T) {
 
 func TestDeploymentHandler_Cancel_NotFound(t *testing.T) {
 	service := &mockDeploymentService{
-		cancelFn: func(ctx context.Context, deploymentID, projectID, diagramID uint) error {
+		cancelFn: func(ctx context.Context, deploymentID, projectID, diagramID uint, userID string) error {
 			return domain.ErrNotFound
 		},
 	}
@@ -495,7 +499,7 @@ func TestDeploymentHandler_Cancel_NotFound(t *testing.T) {
 
 func TestDeploymentHandler_Cancel_InternalError(t *testing.T) {
 	service := &mockDeploymentService{
-		cancelFn: func(ctx context.Context, deploymentID, projectID, diagramID uint) error {
+		cancelFn: func(ctx context.Context, deploymentID, projectID, diagramID uint, userID string) error {
 			return errors.New("unexpected error")
 		},
 	}
@@ -515,7 +519,7 @@ func TestDeploymentHandler_Cancel_InternalError(t *testing.T) {
 
 func TestDeploymentHandler_Destroy_Success(t *testing.T) {
 	service := &mockDeploymentService{
-		destroyFn: func(ctx context.Context, deploymentID, projectID, diagramID uint) (*domain.Deployment, error) {
+		destroyFn: func(ctx context.Context, deploymentID, projectID, diagramID uint, userID string) (*domain.Deployment, error) {
 			d := domain.NewDeployment(diagramID, 1)
 			d.ID = deploymentID
 			d.Status = domain.DeploymentStatusPending
@@ -540,7 +544,7 @@ func TestDeploymentHandler_Destroy_Success(t *testing.T) {
 
 func TestDeploymentHandler_Destroy_InvalidState(t *testing.T) {
 	service := &mockDeploymentService{
-		destroyFn: func(ctx context.Context, deploymentID, projectID, diagramID uint) (*domain.Deployment, error) {
+		destroyFn: func(ctx context.Context, deploymentID, projectID, diagramID uint, userID string) (*domain.Deployment, error) {
 			return nil, fmt.Errorf("%w: cannot destroy in current status", domain.ErrInvalidStatusTransition)
 		},
 	}
@@ -556,7 +560,7 @@ func TestDeploymentHandler_Destroy_InvalidState(t *testing.T) {
 
 func TestDeploymentHandler_Destroy_NotFound(t *testing.T) {
 	service := &mockDeploymentService{
-		destroyFn: func(ctx context.Context, deploymentID, projectID, diagramID uint) (*domain.Deployment, error) {
+		destroyFn: func(ctx context.Context, deploymentID, projectID, diagramID uint, userID string) (*domain.Deployment, error) {
 			return nil, domain.ErrNotFound
 		},
 	}
@@ -572,7 +576,7 @@ func TestDeploymentHandler_Destroy_NotFound(t *testing.T) {
 
 func TestDeploymentHandler_Destroy_InternalError(t *testing.T) {
 	service := &mockDeploymentService{
-		destroyFn: func(ctx context.Context, deploymentID, projectID, diagramID uint) (*domain.Deployment, error) {
+		destroyFn: func(ctx context.Context, deploymentID, projectID, diagramID uint, userID string) (*domain.Deployment, error) {
 			return nil, errors.New("destroy failure")
 		},
 	}
@@ -593,7 +597,7 @@ func TestDeploymentHandler_Destroy_InternalError(t *testing.T) {
 func TestDeploymentHandler_Logs_Success(t *testing.T) {
 	now := time.Now().Truncate(time.Second)
 	service := &mockDeploymentService{
-		logsFn: func(ctx context.Context, deploymentID, projectID, diagramID uint) ([]domain.LogEntry, error) {
+		logsFn: func(ctx context.Context, deploymentID, projectID, diagramID uint, userID string) ([]domain.LogEntry, error) {
 			return []domain.LogEntry{
 				{Timestamp: now, Message: "[AWS::EC2::VPC] Resvpc1: CREATE_COMPLETE"},
 			}, nil
@@ -617,7 +621,7 @@ func TestDeploymentHandler_Logs_Success(t *testing.T) {
 
 func TestDeploymentHandler_Logs_Empty(t *testing.T) {
 	service := &mockDeploymentService{
-		logsFn: func(ctx context.Context, deploymentID, projectID, diagramID uint) ([]domain.LogEntry, error) {
+		logsFn: func(ctx context.Context, deploymentID, projectID, diagramID uint, userID string) ([]domain.LogEntry, error) {
 			return []domain.LogEntry{}, nil
 		},
 	}
@@ -638,7 +642,7 @@ func TestDeploymentHandler_Logs_Empty(t *testing.T) {
 
 func TestDeploymentHandler_Logs_NotFound(t *testing.T) {
 	service := &mockDeploymentService{
-		logsFn: func(ctx context.Context, deploymentID, projectID, diagramID uint) ([]domain.LogEntry, error) {
+		logsFn: func(ctx context.Context, deploymentID, projectID, diagramID uint, userID string) ([]domain.LogEntry, error) {
 			return nil, domain.ErrNotFound
 		},
 	}
@@ -654,7 +658,7 @@ func TestDeploymentHandler_Logs_NotFound(t *testing.T) {
 
 func TestDeploymentHandler_Logs_InternalError(t *testing.T) {
 	service := &mockDeploymentService{
-		logsFn: func(ctx context.Context, deploymentID, projectID, diagramID uint) ([]domain.LogEntry, error) {
+		logsFn: func(ctx context.Context, deploymentID, projectID, diagramID uint, userID string) ([]domain.LogEntry, error) {
 			return nil, errors.New("logs error")
 		},
 	}

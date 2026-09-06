@@ -13,13 +13,13 @@ import (
 )
 
 type DiagramService interface {
-	Create(ctx context.Context, diagram *domain.Diagram) (*domain.Diagram, error)
-	GetByID(ctx context.Context, id uint, projectID uint) (*domain.Diagram, error)
-	UpdateMetadata(ctx context.Context, id uint, projectID uint, name *string, targetID *uint) (*domain.Diagram, error)
-	Delete(ctx context.Context, id uint, projectID uint) error
-	ListByProjectID(ctx context.Context, projectID uint, page, limit int) ([]*domain.Diagram, int64, error)
-	SaveData(ctx context.Context, id uint, projectID uint, data *domain.DiagramData) (*domain.Diagram, error)
-	ValidateData(ctx context.Context, id uint, projectID uint, data *domain.DiagramData) (*domain.ValidationResult, error)
+	Create(ctx context.Context, diagram *domain.Diagram, userID string) (*domain.Diagram, error)
+	GetByID(ctx context.Context, id uint, projectID uint, userID string) (*domain.Diagram, error)
+	UpdateMetadata(ctx context.Context, id uint, projectID uint, userID string, name *string, targetID *uint) (*domain.Diagram, error)
+	Delete(ctx context.Context, id uint, projectID uint, userID string) error
+	ListByProjectID(ctx context.Context, projectID uint, userID string, page, limit int) ([]*domain.Diagram, int64, error)
+	SaveData(ctx context.Context, id uint, projectID uint, userID string, data *domain.DiagramData) (*domain.Diagram, error)
+	ValidateData(ctx context.Context, id uint, projectID uint, userID string, data *domain.DiagramData) (*domain.ValidationResult, error)
 }
 
 // Handler for Diagram-related HTTP requests
@@ -53,6 +53,13 @@ func (h *DiagramHandler) Create(c *gin.Context) {
 		return
 	}
 
+	userID, _ := c.Get("userID")
+	userIDStr, ok := userID.(string)
+	if !ok || userIDStr == "" {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "Unauthorized"})
+		return
+	}
+
 	var createDTO dto.CreateDiagramRequest
 	ctx := c.Request.Context()
 	if err := c.ShouldBindJSON(&createDTO); err != nil {
@@ -62,9 +69,9 @@ func (h *DiagramHandler) Create(c *gin.Context) {
 
 	diagram := createDTO.ToModel(projectID)
 
-	createdDiagram, err := h.diagramService.Create(ctx, diagram)
+	createdDiagram, err := h.diagramService.Create(ctx, diagram, userIDStr)
 	if err != nil {
-		if errors.Is(err, domain.ErrNotFound) {
+		if errors.Is(err, domain.ErrNotFound) || errors.Is(err, domain.ErrAccessDenied) {
 			h.logger.Warn("Parent project not found for diagram creation", slog.Uint64("project_id", uint64(projectID)), slog.String("error", err.Error()))
 			c.JSON(http.StatusNotFound, gin.H{"error": "Project not found"})
 			return
@@ -101,7 +108,14 @@ func (h *DiagramHandler) GetByID(c *gin.Context) {
 	}
 	ctx := c.Request.Context()
 
-	diagram, err := h.diagramService.GetByID(ctx, diagramID, projectID)
+	userID, _ := c.Get("userID")
+	userIDStr, ok := userID.(string)
+	if !ok || userIDStr == "" {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "Unauthorized"})
+		return
+	}
+
+	diagram, err := h.diagramService.GetByID(ctx, diagramID, projectID, userIDStr)
 	if err != nil {
 		if errors.Is(err, domain.ErrNotFound) || errors.Is(err, domain.ErrAccessDenied) {
 			h.logger.Warn("Diagram not found or access denied", slog.Uint64("diagram_id", uint64(diagramID)), slog.Uint64("project_id", uint64(projectID)), slog.String("error", err.Error()))
@@ -137,13 +151,20 @@ func (h *DiagramHandler) UpdateMetadata(c *gin.Context) {
 	}
 	ctx := c.Request.Context()
 
+	userID, _ := c.Get("userID")
+	userIDStr, ok := userID.(string)
+	if !ok || userIDStr == "" {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "Unauthorized"})
+		return
+	}
+
 	var updateDTO dto.UpdateDiagramMetadataRequest
 	if err := c.ShouldBindJSON(&updateDTO); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request body"})
 		return
 	}
 
-	updatedDiagram, err := h.diagramService.UpdateMetadata(ctx, diagramID, projectID, updateDTO.Name, updateDTO.TargetID)
+	updatedDiagram, err := h.diagramService.UpdateMetadata(ctx, diagramID, projectID, userIDStr, updateDTO.Name, updateDTO.TargetID)
 	if err != nil {
 		if errors.Is(err, domain.ErrNotFound) || errors.Is(err, domain.ErrAccessDenied) {
 			h.logger.Warn("Diagram not found or access denied for update", slog.Uint64("diagram_id", uint64(diagramID)), slog.Uint64("project_id", uint64(projectID)), slog.String("error", err.Error()))
@@ -178,7 +199,14 @@ func (h *DiagramHandler) Delete(c *gin.Context) {
 	}
 	ctx := c.Request.Context()
 
-	if err := h.diagramService.Delete(ctx, diagramID, projectID); err != nil {
+	userID, _ := c.Get("userID")
+	userIDStr, ok := userID.(string)
+	if !ok || userIDStr == "" {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "Unauthorized"})
+		return
+	}
+
+	if err := h.diagramService.Delete(ctx, diagramID, projectID, userIDStr); err != nil {
 		if errors.Is(err, domain.ErrNotFound) || errors.Is(err, domain.ErrAccessDenied) {
 			h.logger.Warn("Diagram not found or access denied for deletion", slog.Uint64("diagram_id", uint64(diagramID)), slog.Uint64("project_id", uint64(projectID)), slog.String("error", err.Error()))
 			c.JSON(http.StatusNotFound, gin.H{"error": "Diagram not found"})
@@ -213,6 +241,13 @@ func (h *DiagramHandler) ListByProjectID(c *gin.Context) {
 	}
 	ctx := c.Request.Context()
 
+	userID, _ := c.Get("userID")
+	userIDStr, ok := userID.(string)
+	if !ok || userIDStr == "" {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "Unauthorized"})
+		return
+	}
+
 	var query dto.PaginationQuery
 	if err := c.ShouldBindQuery(&query); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid pagination parameters"})
@@ -220,7 +255,7 @@ func (h *DiagramHandler) ListByProjectID(c *gin.Context) {
 	}
 	query.SetDefaults()
 
-	diagrams, total, err := h.diagramService.ListByProjectID(ctx, projectID, query.Page, query.Limit)
+	diagrams, total, err := h.diagramService.ListByProjectID(ctx, projectID, userIDStr, query.Page, query.Limit)
 	if err != nil {
 		h.logger.Error("Failed to list diagrams", slog.Uint64("project_id", uint64(projectID)), slog.String("error", err.Error()))
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "An unexpected error occurred"})
@@ -256,12 +291,19 @@ func (h *DiagramHandler) SaveData(c *gin.Context) {
 	}
 	ctx := c.Request.Context()
 
+	userID, _ := c.Get("userID")
+	userIDStr, ok := userID.(string)
+	if !ok || userIDStr == "" {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "Unauthorized"})
+		return
+	}
+
 	var dataDTO dto.DiagramDataRequest
 	if err := c.ShouldBindJSON(&dataDTO); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request body"})
 		return
 	}
-	updatedDiagram, err := h.diagramService.SaveData(ctx, diagramID, projectID, dataDTO.ToModel())
+	updatedDiagram, err := h.diagramService.SaveData(ctx, diagramID, projectID, userIDStr, dataDTO.ToModel())
 	if err != nil {
 		if errors.Is(err, domain.ErrInvalidData) {
 			h.logger.Warn("Invalid diagram data provided", slog.Uint64("diagram_id", uint64(diagramID)), slog.Uint64("project_id", uint64(projectID)), slog.String("error", err.Error()))
@@ -304,12 +346,19 @@ func (h *DiagramHandler) ValidateData(c *gin.Context) {
 	}
 	ctx := c.Request.Context()
 
+	userID, _ := c.Get("userID")
+	userIDStr, ok := userID.(string)
+	if !ok || userIDStr == "" {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "Unauthorized"})
+		return
+	}
+
 	var dataDTO dto.DiagramDataRequest
 	if err := c.ShouldBindJSON(&dataDTO); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request body"})
 		return
 	}
-	validationResult, err := h.diagramService.ValidateData(ctx, diagramID, projectID, dataDTO.ToModel())
+	validationResult, err := h.diagramService.ValidateData(ctx, diagramID, projectID, userIDStr, dataDTO.ToModel())
 	if err != nil {
 		if errors.Is(err, domain.ErrInvalidData) {
 			h.logger.Warn("Invalid diagram data provided", slog.Uint64("diagram_id", uint64(diagramID)), slog.Uint64("project_id", uint64(projectID)), slog.String("error", err.Error()))

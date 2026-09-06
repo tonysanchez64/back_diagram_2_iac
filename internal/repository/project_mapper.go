@@ -30,6 +30,7 @@ func toDomainProject(m *models.ProjectModel) *domain.Project {
 
 	return &domain.Project{
 		ID:          m.ID,
+		UserID:      m.UserID,
 		CreatedAt:   m.CreatedAt,
 		UpdatedAt:   m.UpdatedAt,
 		DeletedAt:   deletedAt,
@@ -65,6 +66,7 @@ func toEntityProject(d *domain.Project) *models.ProjectModel {
 			UpdatedAt: d.UpdatedAt,
 			DeletedAt: gormDeletedAt,
 		},
+		UserID:      d.UserID,
 		Name:        d.Name,
 		Description: d.Description,
 		Diagrams:    diagrams,

@@ -3,6 +3,7 @@ package handlers_test
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -37,6 +38,10 @@ func setupTargetTestRouter(t *testing.T) *gin.Engine {
 	targetHandler := handlers.NewTargetHandler(targetService, discardLogger)
 
 	r := gin.New()
+	r.Use(func(c *gin.Context) {
+		c.Set("userID", "user-test-123")
+		c.Next()
+	})
 	api := r.Group("/api/v1")
 	{
 		targets := api.Group("/targets")
@@ -128,4 +133,81 @@ func TestTargetHandler_CreateAndGet(t *testing.T) {
 	err = json.Unmarshal(respRotate.Body.Bytes(), &rotateResp)
 	assert.NoError(t, err)
 	assert.Equal(t, "Production AWS Renamed", rotateResp.Name)
+}
+
+func TestTargetHandler_Unauthorized(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	db, _ := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	_ = db.AutoMigrate(&models.TargetModel{})
+	enc, _ := crypto.NewAESGCMEncryptor("12345678901234567890123456789012")
+	targetRepo := repository.NewGormTargetRepo(db, enc)
+	targetService := services.NewTargetService(targetRepo)
+	discardLogger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	targetHandler := handlers.NewTargetHandler(targetService, discardLogger)
+
+	// Router WITHOUT auth middleware (no userID set in context)
+	r := gin.New()
+	r.GET("/targets", targetHandler.List)
+	r.POST("/targets", targetHandler.Create)
+
+	req, _ := http.NewRequest("GET", "/targets", nil)
+	resp := httptest.NewRecorder()
+	r.ServeHTTP(resp, req)
+	assert.Equal(t, http.StatusUnauthorized, resp.Code)
+}
+
+func TestTargetHandler_AntiIDOR(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	db, _ := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	_ = db.AutoMigrate(&models.TargetModel{})
+	enc, _ := crypto.NewAESGCMEncryptor("12345678901234567890123456789012")
+	targetRepo := repository.NewGormTargetRepo(db, enc)
+	targetService := services.NewTargetService(targetRepo)
+	discardLogger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	targetHandler := handlers.NewTargetHandler(targetService, discardLogger)
+
+	var currentUserID string
+	r := gin.New()
+	r.Use(func(c *gin.Context) {
+		c.Set("userID", currentUserID)
+		c.Next()
+	})
+	r.POST("/targets", targetHandler.Create)
+	r.GET("/targets/:id", targetHandler.GetByID)
+	r.DELETE("/targets/:id", targetHandler.Delete)
+
+	// 1. User A creates target
+	currentUserID = "user-A"
+	payload := dto.CreateTargetRequest{
+		Name:     "User A Target",
+		Provider: "aws",
+		Credentials: map[string]interface{}{
+			"auth_type":  "aws_access_key",
+			"access_key": "AKIAA",
+			"secret_key": "SECRETA",
+			"region":     "us-east-1",
+		},
+	}
+	bodyBytes, _ := json.Marshal(payload)
+	reqCreate, _ := http.NewRequest("POST", "/targets", bytes.NewBuffer(bodyBytes))
+	reqCreate.Header.Set("Content-Type", "application/json")
+	respCreate := httptest.NewRecorder()
+	r.ServeHTTP(respCreate, reqCreate)
+	assert.Equal(t, http.StatusCreated, respCreate.Code)
+
+	var created dto.TargetResponse
+	_ = json.Unmarshal(respCreate.Body.Bytes(), &created)
+
+	// 2. User B tries to GET User A's target -> 404
+	currentUserID = "user-B"
+	reqGet, _ := http.NewRequest("GET", fmt.Sprintf("/targets/%d", created.ID), nil)
+	respGet := httptest.NewRecorder()
+	r.ServeHTTP(respGet, reqGet)
+	assert.Equal(t, http.StatusNotFound, respGet.Code)
+
+	// 3. User B tries to DELETE User A's target -> 404
+	reqDelete, _ := http.NewRequest("DELETE", fmt.Sprintf("/targets/%d", created.ID), nil)
+	respDelete := httptest.NewRecorder()
+	r.ServeHTTP(respDelete, reqDelete)
+	assert.Equal(t, http.StatusNotFound, respDelete.Code)
 }

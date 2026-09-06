@@ -27,7 +27,7 @@ func setupProjectTestRouter(t *testing.T) (*gin.Engine, *gorm.DB, *repository.Go
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	assert.NoError(t, err)
 
-	err = db.AutoMigrate(&models.ProjectModel{}, &models.DiagramModel{}, &models.TargetModel{}, &models.DeploymentModel{})
+	err = db.AutoMigrate(&models.UserModel{}, &models.ProjectModel{}, &models.DiagramModel{}, &models.TargetModel{}, &models.DeploymentModel{})
 	assert.NoError(t, err)
 
 	projectRepo := repository.NewGormProjectRepo(db)
@@ -37,6 +37,10 @@ func setupProjectTestRouter(t *testing.T) (*gin.Engine, *gorm.DB, *repository.Go
 	projectHandler := handlers.NewProjectHandler(projectService, discardLogger)
 
 	r := gin.New()
+	r.Use(func(c *gin.Context) {
+		c.Set("userID", "user-test-123")
+		c.Next()
+	})
 	api := r.Group("/api/v1")
 	{
 		projects := api.Group("/projects")
@@ -105,8 +109,9 @@ func TestGetProjectByID_Success(t *testing.T) {
 	router, _, projectRepo := setupProjectTestRouter(t)
 	ctx := context.Background()
 
-	project := domain.NewProject("Existing Project", "Description")
-	err := projectRepo.Create(ctx, project)
+	project, err := domain.NewProject("user-test-123", "Existing Project", "Description")
+	assert.NoError(t, err)
+	err = projectRepo.Create(ctx, project)
 	assert.NoError(t, err)
 
 	req, _ := http.NewRequest("GET", "/api/v1/projects/1", nil)
@@ -138,8 +143,10 @@ func TestListProjects_Success(t *testing.T) {
 	router, _, projectRepo := setupProjectTestRouter(t)
 	ctx := context.Background()
 
-	projectRepo.Create(ctx, domain.NewProject("Project A", "Desc A"))
-	projectRepo.Create(ctx, domain.NewProject("Project B", "Desc B"))
+	p1, _ := domain.NewProject("user-test-123", "Project A", "Desc A")
+	p2, _ := domain.NewProject("user-test-123", "Project B", "Desc B")
+	projectRepo.Create(ctx, p1)
+	projectRepo.Create(ctx, p2)
 
 	req, _ := http.NewRequest("GET", "/api/v1/projects?page=1&limit=10", nil)
 	resp := httptest.NewRecorder()
@@ -159,7 +166,7 @@ func TestUpdateProjectMetadata_Success(t *testing.T) {
 	router, _, projectRepo := setupProjectTestRouter(t)
 	ctx := context.Background()
 
-	project := domain.NewProject("Original Name", "Original Desc")
+	project, _ := domain.NewProject("user-test-123", "Original Name", "Original Desc")
 	projectRepo.Create(ctx, project)
 
 	newName := "Updated Name"
@@ -186,7 +193,7 @@ func TestDeleteProject_Success(t *testing.T) {
 	router, db, projectRepo := setupProjectTestRouter(t)
 	ctx := context.Background()
 
-	project := domain.NewProject("To Be Deleted", "Desc")
+	project, _ := domain.NewProject("user-test-123", "To Be Deleted", "Desc")
 	projectRepo.Create(ctx, project)
 
 	req, _ := http.NewRequest("DELETE", "/api/v1/projects/1", nil)

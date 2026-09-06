@@ -16,7 +16,9 @@ type Config struct {
 	Env                string
 	CORSAllowedOrigins []string
 	EncryptionKey      string
-	
+	ZitadelIssuer      string
+	ZitadelAudience    string
+	ZitadelJwksURL     string
 }
 
 // Load reads configuration from the environment variables, loading a .env file if present.
@@ -31,6 +33,11 @@ func Load() *Config {
 	ginMode := getEnvOrDefault("GIN_MODE", "debug")
 	env := getEnvOrDefault("ENV", "dev")
 	encryptionKey := getEnvOrDefault("ENCRYPTION_KEY", "")
+
+	zitadelIssuer := getEnvOrDefault("ZITADEL_ISSUER", "https://diagram2iac.zitadel.cloud")
+	zitadelAudience := getEnvOrDefault("ZITADEL_AUDIENCE", "diagram2iac-api")
+	defaultJwksURL := strings.TrimSuffix(zitadelIssuer, "/") + "/oauth/v2/keys"
+	zitadelJwksURL := getEnvOrDefault("ZITADEL_JWKS_URL", defaultJwksURL)
 
 	corsOriginsStr := getEnvOrDefault("CORS_ALLOWED_ORIGINS", "")
 	var corsAllowedOrigins []string
@@ -64,6 +71,9 @@ func Load() *Config {
 		Env:                env,
 		CORSAllowedOrigins: corsAllowedOrigins,
 		EncryptionKey:      encryptionKey,
+		ZitadelIssuer:      zitadelIssuer,
+		ZitadelAudience:    zitadelAudience,
+		ZitadelJwksURL:     zitadelJwksURL,
 	}
 }
 

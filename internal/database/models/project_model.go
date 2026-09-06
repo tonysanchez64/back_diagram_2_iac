@@ -7,6 +7,7 @@ import (
 // ProjectModel is the GORM persistence entity for Projects.
 type ProjectModel struct {
 	gorm.Model
+	UserID      string         `gorm:"type:varchar(255);not null;index"`
 	Name        string         `gorm:"type:varchar(255);not null"`
 	Description string         `gorm:"type:varchar(2000)"`
 	Diagrams    []DiagramModel `gorm:"foreignKey:ProjectID;constraint:OnDelete:CASCADE;"`

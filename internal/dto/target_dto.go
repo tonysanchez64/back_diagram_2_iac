@@ -52,12 +52,12 @@ func ToTargetResponseList(targets []*domain.Target) []TargetResponse {
 	return list
 }
 
-func (req *CreateTargetRequest) ToModel() (*domain.Target, error) {
+func (req *CreateTargetRequest) ToModel(userID string) (*domain.Target, error) {
 	creds, err := parseCredentials(req.Credentials)
 	if err != nil {
 		return nil, err
 	}
-	return domain.NewTarget(req.Name, req.Provider, creds)
+	return domain.NewTarget(userID, req.Name, req.Provider, creds)
 }
 
 func (req *RotateTargetCredentialsRequest) ToCredentials() (domain.Credentials, error) {

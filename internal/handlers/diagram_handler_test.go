@@ -29,7 +29,7 @@ func setupTestRouter(t *testing.T) (*gin.Engine, *gorm.DB, *domain.Project, *dom
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	assert.NoError(t, err)
 
-	err = db.AutoMigrate(&models.ProjectModel{}, &models.DiagramModel{}, &models.TargetModel{}, &models.DeploymentModel{})
+	err = db.AutoMigrate(&models.UserModel{}, &models.ProjectModel{}, &models.DiagramModel{}, &models.TargetModel{}, &models.DeploymentModel{})
 	assert.NoError(t, err)
 
 	projectRepo := repository.NewGormProjectRepo(db)
@@ -50,7 +50,8 @@ func setupTestRouter(t *testing.T) (*gin.Engine, *gorm.DB, *domain.Project, *dom
 	ctx := context.Background()
 
 	// Create test Project and Diagram
-	project := domain.NewProject("Test Project", "Description")
+	project, err := domain.NewProject("user-test-123", "Test Project", "Description")
+	assert.NoError(t, err)
 	err = projectRepo.Create(ctx, project)
 	assert.NoError(t, err)
 
@@ -60,6 +61,10 @@ func setupTestRouter(t *testing.T) (*gin.Engine, *gorm.DB, *domain.Project, *dom
 	assert.NoError(t, err)
 
 	r := gin.New()
+	r.Use(func(c *gin.Context) {
+		c.Set("userID", "user-test-123")
+		c.Next()
+	})
 	api := r.Group("/api/v1")
 	{
 		diagrams := api.Group("/projects/:project_id/diagrams")

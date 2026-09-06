@@ -34,7 +34,7 @@ func InitDB(cfg *config.Config, log *slog.Logger) *gorm.DB {
 		return nil
 	}
 
-	err = db.AutoMigrate(&models.ProjectModel{}, &models.DiagramModel{}, &models.TargetModel{}, &models.DeploymentModel{})
+	err = db.AutoMigrate(&models.UserModel{}, &models.ProjectModel{}, &models.DiagramModel{}, &models.TargetModel{}, &models.DeploymentModel{})
 	if err != nil {
 		log.Error("Error running migrations", slog.String("error", err.Error()))
 		return nil

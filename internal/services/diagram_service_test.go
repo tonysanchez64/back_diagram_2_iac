@@ -22,9 +22,10 @@ func TestDiagramService_CreateDiagram(t *testing.T) {
 	targetService := services.NewTargetService(targetRepo)
 	service := services.NewDiagramService(repo, projectService, targetService, nil)
 	ctx := context.Background()
+	testUserID := "user-diagram-test"
 
 	// Create parent project
-	project := &domain.Project{Name: "Parent Project"}
+	project := &domain.Project{Name: "Parent Project", UserID: testUserID}
 	err := projectRepo.Create(ctx, project)
 	assert.NoError(t, err)
 
@@ -42,7 +43,7 @@ func TestDiagramService_CreateDiagram(t *testing.T) {
 		},
 	}
 
-	created, err := service.Create(ctx, diagram)
+	created, err := service.Create(ctx, diagram, testUserID)
 	assert.NoError(t, err)
 	assert.NotZero(t, created.ID)
 	assert.Equal(t, "Test Diagram", created.Name)
@@ -55,6 +56,15 @@ func TestDiagramService_CreateDiagram(t *testing.T) {
 	assert.NoError(t, err)
 	assert.Equal(t, created.Name, dbDiagram.Name)
 	assert.Len(t, dbDiagram.Data.Nodes, 1)
+
+	// Anti-IDOR: Another user cannot create diagram in this project
+	attackerDiagram := &domain.Diagram{
+		Name:      "Attacker Diagram",
+		Status:    domain.DiagramStatusDraft,
+		ProjectID: project.ID,
+	}
+	_, err = service.Create(ctx, attackerDiagram, "attacker-user")
+	assert.Error(t, err)
 }
 
 func TestDiagramService_CreateDiagram_ParentProjectNotFound(t *testing.T) {
@@ -71,7 +81,7 @@ func TestDiagramService_CreateDiagram_ParentProjectNotFound(t *testing.T) {
 		ProjectID: 9999, // Non-existent ID
 	}
 
-	_, err := service.Create(ctx, diagram)
+	_, err := service.Create(ctx, diagram, "test-user-id")
 	assert.ErrorIs(t, err, domain.ErrNotFound)
 }
 
@@ -82,29 +92,39 @@ func TestDiagramService_GetDiagramByID(t *testing.T) {
 	projectService := services.NewProjectService(projectRepo)
 	service := services.NewDiagramService(repo, projectService, nil, nil)
 	ctx := context.Background()
+	testUserID := "user-diagram-test"
+
+	// Create parent project
+	project := &domain.Project{Name: "Parent Project", UserID: testUserID}
+	err := projectRepo.Create(ctx, project)
+	assert.NoError(t, err)
 
 	// Retrieve non-existing
-	_, err := service.GetByID(ctx, 999, 1)
+	_, err = service.GetByID(ctx, 999, project.ID, testUserID)
 	assert.ErrorIs(t, err, domain.ErrNotFound)
 
 	// Create one
 	diagram := &domain.Diagram{
 		Name:      "Retrieve Diagram",
 		Status:    domain.DiagramStatusDraft,
-		ProjectID: 1,
+		ProjectID: project.ID,
 	}
 	err = repo.Create(ctx, diagram)
 	assert.NoError(t, err)
 
 	// Retrieve correct association
-	retrieved, err := service.GetByID(ctx, diagram.ID, 1)
+	retrieved, err := service.GetByID(ctx, diagram.ID, project.ID, testUserID)
 	assert.NoError(t, err)
 	assert.Equal(t, diagram.ID, retrieved.ID)
 	assert.Equal(t, "Retrieve Diagram", retrieved.Name)
 
-	// Retrieve incorrect association (IDOR)
-	_, err = service.GetByID(ctx, diagram.ID, 2)
-	assert.ErrorIs(t, err, domain.ErrAccessDenied)
+	// Retrieve incorrect association (IDOR - wrong project)
+	_, err = service.GetByID(ctx, diagram.ID, 9999, testUserID)
+	assert.Error(t, err)
+
+	// Retrieve incorrect user (IDOR - wrong user)
+	_, err = service.GetByID(ctx, diagram.ID, project.ID, "attacker-user-id")
+	assert.Error(t, err)
 }
 
 func TestDiagramService_UpdateDiagramMetadata(t *testing.T) {
@@ -114,25 +134,35 @@ func TestDiagramService_UpdateDiagramMetadata(t *testing.T) {
 	projectService := services.NewProjectService(projectRepo)
 	service := services.NewDiagramService(repo, projectService, nil, nil)
 	ctx := context.Background()
+	testUserID := "user-diagram-test"
+
+	// Create parent project
+	project := &domain.Project{Name: "Parent Project", UserID: testUserID}
+	err := projectRepo.Create(ctx, project)
+	assert.NoError(t, err)
 
 	// Create one
 	diagram := &domain.Diagram{
 		Name:      "Original Name",
-		ProjectID: 1,
+		ProjectID: project.ID,
 		Status:    domain.DiagramStatusDraft,
 	}
-	err := repo.Create(ctx, diagram)
+	err = repo.Create(ctx, diagram)
 	assert.NoError(t, err)
 
 	// Update fields - correct association
 	newName := "Updated Name"
-	updated, err := service.UpdateMetadata(ctx, diagram.ID, 1, &newName, nil)
+	updated, err := service.UpdateMetadata(ctx, diagram.ID, project.ID, testUserID, &newName, nil)
 	assert.NoError(t, err)
 	assert.Equal(t, "Updated Name", updated.Name)
 
-	// Update fields - incorrect association (IDOR)
-	_, err = service.UpdateMetadata(ctx, diagram.ID, 2, &newName, nil)
-	assert.ErrorIs(t, err, domain.ErrAccessDenied)
+	// Update fields - incorrect association (IDOR - wrong project)
+	_, err = service.UpdateMetadata(ctx, diagram.ID, 9999, testUserID, &newName, nil)
+	assert.Error(t, err)
+
+	// Update fields - incorrect user (IDOR - wrong user)
+	_, err = service.UpdateMetadata(ctx, diagram.ID, project.ID, "attacker-user", &newName, nil)
+	assert.Error(t, err)
 
 	// Verify in DB
 	var dbDiagram models.DiagramModel
@@ -141,7 +171,7 @@ func TestDiagramService_UpdateDiagramMetadata(t *testing.T) {
 	assert.Equal(t, "Updated Name", dbDiagram.Name)
 
 	// Update non-existing
-	_, err = service.UpdateMetadata(ctx, 9999, 1, &newName, nil)
+	_, err = service.UpdateMetadata(ctx, 9999, project.ID, testUserID, &newName, nil)
 	assert.ErrorIs(t, err, domain.ErrNotFound)
 }
 
@@ -152,22 +182,32 @@ func TestDiagramService_DeleteDiagram(t *testing.T) {
 	projectService := services.NewProjectService(projectRepo)
 	service := services.NewDiagramService(repo, projectService, nil, nil)
 	ctx := context.Background()
+	testUserID := "user-diagram-test"
+
+	// Create parent project
+	project := &domain.Project{Name: "Parent Project", UserID: testUserID}
+	err := projectRepo.Create(ctx, project)
+	assert.NoError(t, err)
 
 	// Create one
 	diagram := &domain.Diagram{
 		Name:      "Delete Diagram",
-		ProjectID: 1,
+		ProjectID: project.ID,
 		Status:    domain.DiagramStatusDraft,
 	}
-	err := repo.Create(ctx, diagram)
+	err = repo.Create(ctx, diagram)
 	assert.NoError(t, err)
 
-	// Delete - incorrect association (IDOR)
-	err = service.Delete(ctx, diagram.ID, 2)
-	assert.ErrorIs(t, err, domain.ErrAccessDenied)
+	// Delete - incorrect association (IDOR - wrong project)
+	err = service.Delete(ctx, diagram.ID, 9999, testUserID)
+	assert.Error(t, err)
+
+	// Delete - incorrect user (IDOR - wrong user)
+	err = service.Delete(ctx, diagram.ID, project.ID, "attacker-user")
+	assert.Error(t, err)
 
 	// Delete - correct association
-	err = service.Delete(ctx, diagram.ID, 1)
+	err = service.Delete(ctx, diagram.ID, project.ID, testUserID)
 	assert.NoError(t, err)
 
 	// Check it is deleted (GORM soft delete)
@@ -176,7 +216,7 @@ func TestDiagramService_DeleteDiagram(t *testing.T) {
 	assert.Error(t, err)
 
 	// Delete non-existing
-	err = service.Delete(ctx, 999, 1)
+	err = service.Delete(ctx, 999, project.ID, testUserID)
 	assert.ErrorIs(t, err, domain.ErrNotFound)
 }
 
@@ -187,18 +227,24 @@ func TestDiagramService_ListDiagrams(t *testing.T) {
 	projectService := services.NewProjectService(projectRepo)
 	service := services.NewDiagramService(repo, projectService, nil, nil)
 	ctx := context.Background()
+	testUserID := "user-diagram-test"
+
+	p1 := &domain.Project{Name: "Project 1", UserID: testUserID}
+	p2 := &domain.Project{Name: "Project 2", UserID: testUserID}
+	assert.NoError(t, projectRepo.Create(ctx, p1))
+	assert.NoError(t, projectRepo.Create(ctx, p2))
 
 	// List empty
-	list, total, err := service.ListByProjectID(ctx, 1, 1, 10)
+	list, total, err := service.ListByProjectID(ctx, p1.ID, testUserID, 1, 10)
 	assert.NoError(t, err)
 	assert.Equal(t, int64(0), total)
 	assert.Len(t, list, 0)
 
 	// Create three under project 1, and one under project 2
-	d1 := &domain.Diagram{Name: "Diag 1", ProjectID: 1, Status: domain.DiagramStatusDraft}
-	d2 := &domain.Diagram{Name: "Diag 2", ProjectID: 1, Status: domain.DiagramStatusDraft}
-	d3 := &domain.Diagram{Name: "Diag 3", ProjectID: 1, Status: domain.DiagramStatusDraft}
-	d4 := &domain.Diagram{Name: "Diag 4", ProjectID: 2, Status: domain.DiagramStatusDraft}
+	d1 := &domain.Diagram{Name: "Diag 1", ProjectID: p1.ID, Status: domain.DiagramStatusDraft}
+	d2 := &domain.Diagram{Name: "Diag 2", ProjectID: p1.ID, Status: domain.DiagramStatusDraft}
+	d3 := &domain.Diagram{Name: "Diag 3", ProjectID: p1.ID, Status: domain.DiagramStatusDraft}
+	d4 := &domain.Diagram{Name: "Diag 4", ProjectID: p2.ID, Status: domain.DiagramStatusDraft}
 	err = repo.Create(ctx, d1)
 	assert.NoError(t, err)
 	err = repo.Create(ctx, d2)
@@ -209,7 +255,7 @@ func TestDiagramService_ListDiagrams(t *testing.T) {
 	assert.NoError(t, err)
 
 	// List project 1 - page 1, limit 2 -> should return first two diagrams, total 3
-	list, total, err = service.ListByProjectID(ctx, 1, 1, 2)
+	list, total, err = service.ListByProjectID(ctx, p1.ID, testUserID, 1, 2)
 	assert.NoError(t, err)
 	assert.Equal(t, int64(3), total)
 	assert.Len(t, list, 2)
@@ -217,18 +263,22 @@ func TestDiagramService_ListDiagrams(t *testing.T) {
 	assert.Equal(t, "Diag 2", list[1].Name)
 
 	// List project 1 - page 2, limit 2 -> should return the third diagram, total 3
-	list, total, err = service.ListByProjectID(ctx, 1, 2, 2)
+	list, total, err = service.ListByProjectID(ctx, p1.ID, testUserID, 2, 2)
 	assert.NoError(t, err)
 	assert.Equal(t, int64(3), total)
 	assert.Len(t, list, 1)
 	assert.Equal(t, "Diag 3", list[0].Name)
 
 	// List project 2 - page 1, limit 10 -> should return one diagram, total 1
-	list, total, err = service.ListByProjectID(ctx, 2, 1, 10)
+	list, total, err = service.ListByProjectID(ctx, p2.ID, testUserID, 1, 10)
 	assert.NoError(t, err)
 	assert.Equal(t, int64(1), total)
 	assert.Len(t, list, 1)
 	assert.Equal(t, "Diag 4", list[0].Name)
+
+	// Anti-IDOR: attacker cannot list diagrams of p1
+	_, _, err = service.ListByProjectID(ctx, p1.ID, "attacker-user", 1, 10)
+	assert.Error(t, err)
 }
 
 func TestDiagramService_CreateDiagram_SpecialPayloads(t *testing.T) {
@@ -238,9 +288,10 @@ func TestDiagramService_CreateDiagram_SpecialPayloads(t *testing.T) {
 	projectService := services.NewProjectService(projectRepo)
 	service := services.NewDiagramService(repo, projectService, nil, nil)
 	ctx := context.Background()
+	testUserID := "user-diagram-test"
 
 	// Create parent project
-	project := &domain.Project{Name: "Parent Project"}
+	project := &domain.Project{Name: "Parent Project", UserID: testUserID}
 	err := projectRepo.Create(ctx, project)
 	assert.NoError(t, err)
 
@@ -280,7 +331,7 @@ func TestDiagramService_CreateDiagram_SpecialPayloads(t *testing.T) {
 		},
 	}
 
-	created, err := service.Create(ctx, diagram)
+	created, err := service.Create(ctx, diagram, testUserID)
 	assert.NoError(t, err)
 	assert.NotZero(t, created.ID)
 	assert.Len(t, created.Data.Nodes, 2)
@@ -304,7 +355,7 @@ func TestDiagramService_CreateDiagram_SpecialPayloads(t *testing.T) {
 		Status:    domain.DiagramStatusDraft,
 		ProjectID: project.ID,
 	}
-	createdInject, err := service.Create(ctx, sqlInjectDiag)
+	createdInject, err := service.Create(ctx, sqlInjectDiag, testUserID)
 	assert.NoError(t, err)
 	assert.Equal(t, "'); DROP TABLE diagrams; --", createdInject.Name)
 
@@ -322,9 +373,10 @@ func TestDiagramService_SaveDiagramData(t *testing.T) {
 	projectService := services.NewProjectService(projectRepo)
 	service := services.NewDiagramService(repo, projectService, nil, nil)
 	ctx := context.Background()
+	testUserID := "user-diagram-test"
 
 	// Create parent project
-	project := &domain.Project{Name: "Project 1"}
+	project := &domain.Project{Name: "Project 1", UserID: testUserID}
 	err := projectRepo.Create(ctx, project)
 	assert.NoError(t, err)
 
@@ -359,7 +411,7 @@ func TestDiagramService_SaveDiagramData(t *testing.T) {
 	}
 
 	// 1. Success case
-	updated, err := service.SaveData(ctx, diagram.ID, project.ID, newData)
+	updated, err := service.SaveData(ctx, diagram.ID, project.ID, testUserID, newData)
 	if err != nil {
 		t.Fatalf("unexpected error saving diagram data: %v", err)
 	}
@@ -368,11 +420,15 @@ func TestDiagramService_SaveDiagramData(t *testing.T) {
 	assert.Equal(t, "n1", updated.Data.Nodes[0].ID)
 
 	// 2. IDOR / Incorrect project association
-	_, err = service.SaveData(ctx, diagram.ID, 9999, newData)
-	assert.ErrorIs(t, err, domain.ErrAccessDenied)
+	_, err = service.SaveData(ctx, diagram.ID, 9999, testUserID, newData)
+	assert.Error(t, err)
 
-	// 3. Non-existent diagram
-	_, err = service.SaveData(ctx, 9999, project.ID, newData)
+	// 3. IDOR / Incorrect user association
+	_, err = service.SaveData(ctx, diagram.ID, project.ID, "attacker-user", newData)
+	assert.Error(t, err)
+
+	// 4. Non-existent diagram
+	_, err = service.SaveData(ctx, 9999, project.ID, testUserID, newData)
 	assert.ErrorIs(t, err, domain.ErrNotFound)
 }
 
@@ -386,14 +442,15 @@ func TestDiagramService_TargetAssignment_And_IDOR(t *testing.T) {
 	targetService := services.NewTargetService(targetRepo)
 	service := services.NewDiagramService(repo, projectService, targetService, nil)
 	ctx := context.Background()
+	testUserID := "user-diagram-test"
 
 	// Create project
-	project := &domain.Project{Name: "Target Project"}
+	project := &domain.Project{Name: "Target Project", UserID: testUserID}
 	err := projectRepo.Create(ctx, project)
 	assert.NoError(t, err)
 
 	// Create target
-	target, err := domain.NewTarget("Prod AWS", domain.ProviderAWS, domain.AwsAccessKeyCredentials{
+	target, err := domain.NewTarget(testUserID, "Prod AWS", domain.ProviderAWS, domain.AwsAccessKeyCredentials{
 		AuthType:  domain.AuthTypeAWSAccessKey,
 		AccessKey: "AKIAKEY",
 		SecretKey: "SECRETKEY",
@@ -403,6 +460,26 @@ func TestDiagramService_TargetAssignment_And_IDOR(t *testing.T) {
 	createdTarget, err := targetService.Create(ctx, target)
 	assert.NoError(t, err)
 
+	// Cross-tenant Anti-IDOR test: target belonging to another user cannot be used
+	otherUserTarget, err := domain.NewTarget("other-user", "Other AWS", domain.ProviderAWS, domain.AwsAccessKeyCredentials{
+		AuthType:  domain.AuthTypeAWSAccessKey,
+		AccessKey: "AKIAOTHER",
+		SecretKey: "SECRETOTHER",
+		Region:    "us-east-1",
+	})
+	assert.NoError(t, err)
+	createdOtherTarget, err := targetService.Create(ctx, otherUserTarget)
+	assert.NoError(t, err)
+
+	invalidDiagram := &domain.Diagram{
+		Name:      "Unauthorized Target Diagram",
+		ProjectID: project.ID,
+		TargetID:  &createdOtherTarget.ID,
+		Status:    domain.DiagramStatusDraft,
+	}
+	_, err = service.Create(ctx, invalidDiagram, testUserID)
+	assert.Error(t, err)
+
 	// 1. Create diagram with valid TargetID
 	diagram := &domain.Diagram{
 		Name:      "Target Bound Diagram",
@@ -410,24 +487,24 @@ func TestDiagramService_TargetAssignment_And_IDOR(t *testing.T) {
 		TargetID:  &createdTarget.ID,
 		Status:    domain.DiagramStatusDraft,
 	}
-	createdDiagram, err := service.Create(ctx, diagram)
+	createdDiagram, err := service.Create(ctx, diagram, testUserID)
 	assert.NoError(t, err)
 	assert.NotNil(t, createdDiagram.TargetID)
 	assert.Equal(t, createdTarget.ID, *createdDiagram.TargetID)
 
 	// 2. Create diagram with non-existent TargetID (fails)
 	nonExistentTargetID := uint(9999)
-	invalidDiagram := &domain.Diagram{
+	invalidDiagram = &domain.Diagram{
 		Name:      "Invalid Target Diagram",
 		ProjectID: project.ID,
 		TargetID:  &nonExistentTargetID,
 		Status:    domain.DiagramStatusDraft,
 	}
-	_, err = service.Create(ctx, invalidDiagram)
+	_, err = service.Create(ctx, invalidDiagram, testUserID)
 	assert.Error(t, err)
 
 	// 3. Update diagram with non-existent TargetID (fails)
-	_, err = service.UpdateMetadata(ctx, createdDiagram.ID, project.ID, nil, &nonExistentTargetID)
+	_, err = service.UpdateMetadata(ctx, createdDiagram.ID, project.ID, testUserID, nil, &nonExistentTargetID)
 	assert.Error(t, err)
 }
 
@@ -438,8 +515,9 @@ func TestDiagramService_StatusLocking_ValidatingAndDeploying(t *testing.T) {
 	projectService := services.NewProjectService(projectRepo)
 	service := services.NewDiagramService(repo, projectService, nil, nil)
 	ctx := context.Background()
+	testUserID := "user-diagram-test"
 
-	project := &domain.Project{Name: "Project 1"}
+	project := &domain.Project{Name: "Project 1", UserID: testUserID}
 	err := projectRepo.Create(ctx, project)
 	assert.NoError(t, err)
 
@@ -453,14 +531,14 @@ func TestDiagramService_StatusLocking_ValidatingAndDeploying(t *testing.T) {
 
 	// Attempt to edit metadata while VALIDATING should fail
 	newName := "New Name"
-	_, err = service.UpdateMetadata(ctx, diagram.ID, project.ID, &newName, nil)
+	_, err = service.UpdateMetadata(ctx, diagram.ID, project.ID, testUserID, &newName, nil)
 	assert.ErrorIs(t, err, domain.ErrInvalidStatusTransition)
 
 	// Attempt to edit payload data while VALIDATING should fail
-	_, err = service.SaveData(ctx, diagram.ID, project.ID, &domain.DiagramData{})
+	_, err = service.SaveData(ctx, diagram.ID, project.ID, testUserID, &domain.DiagramData{})
 	assert.ErrorIs(t, err, domain.ErrInvalidStatusTransition)
 
 	// Attempt to delete diagram while VALIDATING should fail
-	err = service.Delete(ctx, diagram.ID, project.ID)
+	err = service.Delete(ctx, diagram.ID, project.ID, testUserID)
 	assert.ErrorIs(t, err, domain.ErrInvalidStatusTransition)
 }

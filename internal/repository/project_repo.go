@@ -32,9 +32,9 @@ func (r *GormProjectRepo) Create(ctx context.Context, project *domain.Project) e
 	return nil
 }
 
-func (r *GormProjectRepo) GetByID(ctx context.Context, id uint) (*domain.Project, error) {
+func (r *GormProjectRepo) GetByID(ctx context.Context, id uint, userID string) (*domain.Project, error) {
 	var entity models.ProjectModel
-	if err := r.db.WithContext(ctx).First(&entity, id).Error; err != nil {
+	if err := r.db.WithContext(ctx).Where("id = ? AND user_id = ?", id, userID).First(&entity).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, fmt.Errorf("GormProjectRepo.GetByID - %w: %d", domain.ErrNotFound, id)
 		}
@@ -43,42 +43,45 @@ func (r *GormProjectRepo) GetByID(ctx context.Context, id uint) (*domain.Project
 	return toDomainProject(&entity), nil
 }
 
-func (r *GormProjectRepo) Update(ctx context.Context, project *domain.Project) error {
+func (r *GormProjectRepo) Update(ctx context.Context, project *domain.Project, userID string) error {
 	entity := toEntityProject(project)
-	if err := r.db.WithContext(ctx).Save(entity).Error; err != nil {
-		return fmt.Errorf("GormProjectRepo.Update - error updating project: %w", err)
+	result := r.db.WithContext(ctx).Model(&models.ProjectModel{}).
+		Where("id = ? AND user_id = ?", project.ID, userID).
+		Updates(map[string]interface{}{
+			"name":        entity.Name,
+			"description": entity.Description,
+		})
+	if result.Error != nil {
+		return fmt.Errorf("GormProjectRepo.Update - error updating project: %w", result.Error)
 	}
-	project.UpdatedAt = entity.UpdatedAt
+	if result.RowsAffected == 0 {
+		return fmt.Errorf("GormProjectRepo.Update - %w: %d", domain.ErrNotFound, project.ID)
+	}
 	return nil
 }
 
-func (r *GormProjectRepo) Delete(ctx context.Context, id uint) error {
-	var entity models.ProjectModel
-	if err := r.db.WithContext(ctx).First(&entity, id).Error; err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return fmt.Errorf("GormProjectRepo.Delete - %w: %d", domain.ErrNotFound, id)
-		}
-		return fmt.Errorf("GormProjectRepo.Delete - error getting project: %w", err)
+func (r *GormProjectRepo) Delete(ctx context.Context, id uint, userID string) error {
+	result := r.db.WithContext(ctx).Where("id = ? AND user_id = ?", id, userID).Delete(&models.ProjectModel{Model: gorm.Model{ID: id}})
+	if result.Error != nil {
+		return fmt.Errorf("GormProjectRepo.Delete - error deleting project: %w", result.Error)
 	}
-
-	if err := r.db.WithContext(ctx).Delete(&entity).Error; err != nil {
-		return fmt.Errorf("GormProjectRepo.Delete - error deleting project: %w", err)
+	if result.RowsAffected == 0 {
+		return fmt.Errorf("GormProjectRepo.Delete - %w: %d", domain.ErrNotFound, id)
 	}
-
 	return nil
 }
 
-func (r *GormProjectRepo) List(ctx context.Context, page, limit int) ([]*domain.Project, int64, error) {
+func (r *GormProjectRepo) ListByUserID(ctx context.Context, userID string, page, limit int) ([]*domain.Project, int64, error) {
 	var entities []*models.ProjectModel
 	var total int64
 
-	query := r.db.Model(&models.ProjectModel{}).WithContext(ctx)
+	query := r.db.Model(&models.ProjectModel{}).WithContext(ctx).Where("user_id = ?", userID)
 	if err := query.Count(&total).Error; err != nil {
-		return nil, 0, fmt.Errorf("GormProjectRepo.List - error counting projects: %w", err)
+		return nil, 0, fmt.Errorf("GormProjectRepo.ListByUserID - error counting projects: %w", err)
 	}
 
 	if err := query.Scopes(database.Paginate(page, limit)).Find(&entities).Error; err != nil {
-		return nil, 0, fmt.Errorf("GormProjectRepo.List - error listing projects: %w", err)
+		return nil, 0, fmt.Errorf("GormProjectRepo.ListByUserID - error listing projects: %w", err)
 	}
 
 	projects := make([]*domain.Project, len(entities))

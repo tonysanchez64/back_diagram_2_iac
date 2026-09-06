@@ -13,13 +13,13 @@ import (
 )
 
 type DeploymentService interface {
-	Deploy(ctx context.Context, diagramID uint, targetID uint, projectID uint) (*domain.Deployment, error)
-	GetByID(ctx context.Context, id uint, projectID uint, diagramID uint) (*domain.Deployment, error)
-	ListByDiagramID(ctx context.Context, projectID uint, diagramID uint, page, limit int) ([]*domain.Deployment, int64, error)
-	SyncStatus(ctx context.Context, deploymentID, projectID, diagramID uint) (*domain.Deployment, error)
-	Cancel(ctx context.Context, deploymentID, projectID, diagramID uint) error
-	Destroy(ctx context.Context, deploymentID, projectID, diagramID uint) (*domain.Deployment, error)
-	Logs(ctx context.Context, deploymentID, projectID, diagramID uint) ([]domain.LogEntry, error)
+	Deploy(ctx context.Context, diagramID uint, targetID uint, projectID uint, userID string) (*domain.Deployment, error)
+	GetByID(ctx context.Context, id uint, projectID uint, diagramID uint, userID string) (*domain.Deployment, error)
+	ListByDiagramID(ctx context.Context, projectID uint, diagramID uint, userID string, page, limit int) ([]*domain.Deployment, int64, error)
+	SyncStatus(ctx context.Context, deploymentID, projectID, diagramID uint, userID string) (*domain.Deployment, error)
+	Cancel(ctx context.Context, deploymentID, projectID, diagramID uint, userID string) error
+	Destroy(ctx context.Context, deploymentID, projectID, diagramID uint, userID string) (*domain.Deployment, error)
+	Logs(ctx context.Context, deploymentID, projectID, diagramID uint, userID string) ([]domain.LogEntry, error)
 }
 
 type DeploymentHandler struct {
@@ -32,6 +32,20 @@ func NewDeploymentHandler(deploymentService DeploymentService, logger *slog.Logg
 		deploymentService: deploymentService,
 		logger:            logger,
 	}
+}
+
+func (h *DeploymentHandler) getUserID(c *gin.Context) (string, bool) {
+	val, exists := c.Get("userID")
+	if !exists {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "Unauthorized"})
+		return "", false
+	}
+	s, ok := val.(string)
+	if !ok || s == "" {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "Unauthorized"})
+		return "", false
+	}
+	return s, true
 }
 
 // Deploy handles triggering a new deployment for a diagram
@@ -56,6 +70,11 @@ func (h *DeploymentHandler) Deploy(c *gin.Context) {
 		return
 	}
 
+	userID, ok := h.getUserID(c)
+	if !ok {
+		return
+	}
+
 	var req dto.CreateDeploymentRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		h.logger.Warn("DeploymentHandler.Deploy - invalid request payload", slog.String("error", err.Error()))
@@ -63,7 +82,7 @@ func (h *DeploymentHandler) Deploy(c *gin.Context) {
 		return
 	}
 
-	deployment, err := h.deploymentService.Deploy(ctx, diagramID, req.TargetID, projectID)
+	deployment, err := h.deploymentService.Deploy(ctx, diagramID, req.TargetID, projectID, userID)
 	if err != nil {
 		if errors.Is(err, domain.ErrNotFound) || errors.Is(err, domain.ErrAccessDenied) {
 			h.logger.Warn("Deployment diagram or target not found or access denied",
@@ -112,8 +131,12 @@ func (h *DeploymentHandler) GetByID(c *gin.Context) {
 	if !ok {
 		return
 	}
+	userID, ok := h.getUserID(c)
+	if !ok {
+		return
+	}
 	ctx := c.Request.Context()
-	deployment, err := h.deploymentService.GetByID(ctx, deploymentID, projectID, diagramID)
+	deployment, err := h.deploymentService.GetByID(ctx, deploymentID, projectID, diagramID, userID)
 	if err != nil {
 		if errors.Is(err, domain.ErrNotFound) || errors.Is(err, domain.ErrAccessDenied) {
 			h.logger.Warn("Deployment not found or access denied", slog.Uint64("deployment_id", uint64(deploymentID)), slog.Uint64("diagram_id", uint64(diagramID)), slog.String("error", err.Error()))
@@ -147,6 +170,10 @@ func (h *DeploymentHandler) ListByDiagramID(c *gin.Context) {
 	if !ok {
 		return
 	}
+	userID, ok := h.getUserID(c)
+	if !ok {
+		return
+	}
 
 	var query dto.PaginationQuery
 	if err := c.ShouldBindQuery(&query); err != nil {
@@ -155,7 +182,7 @@ func (h *DeploymentHandler) ListByDiagramID(c *gin.Context) {
 	}
 	query.SetDefaults()
 
-	deployments, total, err := h.deploymentService.ListByDiagramID(ctx, projectID, diagramID, query.Page, query.Limit)
+	deployments, total, err := h.deploymentService.ListByDiagramID(ctx, projectID, diagramID, userID, query.Page, query.Limit)
 	if err != nil {
 		h.logger.Error("Failed to list deployments", slog.Uint64("diagram_id", uint64(diagramID)), slog.String("error", err.Error()))
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "An unexpected error occurred"})
@@ -188,9 +215,13 @@ func (h *DeploymentHandler) SyncStatus(c *gin.Context) {
 	if !ok {
 		return
 	}
+	userID, ok := h.getUserID(c)
+	if !ok {
+		return
+	}
 	ctx := c.Request.Context()
 
-	deployment, err := h.deploymentService.SyncStatus(ctx, deploymentID, projectID, diagramID)
+	deployment, err := h.deploymentService.SyncStatus(ctx, deploymentID, projectID, diagramID, userID)
 	if err != nil {
 		if errors.Is(err, domain.ErrNotFound) || errors.Is(err, domain.ErrAccessDenied) {
 			h.logger.Warn("Deployment not found or access denied for sync status",
@@ -233,9 +264,13 @@ func (h *DeploymentHandler) Cancel(c *gin.Context) {
 	if !ok {
 		return
 	}
+	userID, ok := h.getUserID(c)
+	if !ok {
+		return
+	}
 	ctx := c.Request.Context()
 
-	err := h.deploymentService.Cancel(ctx, deploymentID, projectID, diagramID)
+	err := h.deploymentService.Cancel(ctx, deploymentID, projectID, diagramID, userID)
 	if err != nil {
 		if errors.Is(err, domain.ErrNotFound) || errors.Is(err, domain.ErrAccessDenied) {
 			h.logger.Warn("Deployment not found or access denied for cancel",
@@ -292,9 +327,13 @@ func (h *DeploymentHandler) Destroy(c *gin.Context) {
 	if !ok {
 		return
 	}
+	userID, ok := h.getUserID(c)
+	if !ok {
+		return
+	}
 	ctx := c.Request.Context()
 
-	deployment, err := h.deploymentService.Destroy(ctx, deploymentID, projectID, diagramID)
+	deployment, err := h.deploymentService.Destroy(ctx, deploymentID, projectID, diagramID, userID)
 	if err != nil {
 		if errors.Is(err, domain.ErrNotFound) || errors.Is(err, domain.ErrAccessDenied) {
 			h.logger.Warn("Deployment not found or access denied for destroy",
@@ -351,9 +390,13 @@ func (h *DeploymentHandler) Logs(c *gin.Context) {
 	if !ok {
 		return
 	}
+	userID, ok := h.getUserID(c)
+	if !ok {
+		return
+	}
 	ctx := c.Request.Context()
 
-	logs, err := h.deploymentService.Logs(ctx, deploymentID, projectID, diagramID)
+	logs, err := h.deploymentService.Logs(ctx, deploymentID, projectID, diagramID, userID)
 	if err != nil {
 		if errors.Is(err, domain.ErrNotFound) || errors.Is(err, domain.ErrAccessDenied) {
 			h.logger.Warn("Deployment not found or access denied for logs",

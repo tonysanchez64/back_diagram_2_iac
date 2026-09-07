@@ -3,6 +3,7 @@ package dto
 import (
 	"fmt"
 	"time"
+
 	"github.com/tonysanchez64/diagram2iac/internal/domain"
 )
 
@@ -18,37 +19,39 @@ type DeploymentLinks struct {
 }
 
 type DeploymentResponse struct {
-	ID           uint   `json:"id"`
-	DiagramID    uint   `json:"diagram_id"`
-	TargetID     uint   `json:"target_id"`
-	ProviderID   string `json:"provider_id"`
-	Status       string `json:"status"`
-	StatusReason string `json:"status_reason"`
-	CreatedAt    string `json:"created_at"`
-	Links        DeploymentLinks `json:"_links"`
+	ID                  uint            `json:"id"`
+	DiagramID           uint            `json:"diagram_id"`
+	TargetID            uint            `json:"target_id"`
+	ProviderID          string          `json:"provider_id"`
+	ProviderOperationID string          `json:"provider_operation_id"`
+	Status              string          `json:"status"`
+	StatusReason        string          `json:"status_reason"`
+	CreatedAt           string          `json:"created_at"`
+	Links               DeploymentLinks `json:"_links"`
 }
 
 func ToDeploymentResponse(deployment *domain.Deployment, projectID uint) *DeploymentResponse {
 	baseURL := fmt.Sprintf("/api/v1/projects/%d/diagrams/%d/deployments/%d", projectID, deployment.DiagramID, deployment.ID)
 
 	links := DeploymentLinks{
-        Self:   baseURL,
-        Status: baseURL + "/status",
+		Self:   baseURL,
+		Status: baseURL + "/status",
 		Logs:   baseURL + "/logs",
-    }
+	}
 
-    if deployment.Status == domain.DeploymentStatusPending || deployment.Status == domain.DeploymentStatusRunning {
-        links.Cancel = baseURL + "/cancel"
-    }
+	if deployment.Status == domain.DeploymentStatusPending || deployment.Status == domain.DeploymentStatusRunning {
+		links.Cancel = baseURL + "/cancel"
+	}
 	return &DeploymentResponse{
-		ID:           deployment.ID,
-		DiagramID:    deployment.DiagramID,
-		TargetID:     deployment.TargetID,
-		ProviderID:   deployment.ProviderID,
-		Status:       string(deployment.Status),
-		StatusReason: deployment.StatusReason,
-		CreatedAt:    deployment.CreatedAt.Format(time.RFC3339),
-		Links:        links,
+		ID:                  deployment.ID,
+		DiagramID:           deployment.DiagramID,
+		TargetID:            deployment.TargetID,
+		ProviderID:          deployment.ProviderID,
+		ProviderOperationID: deployment.ProviderOperationID,
+		Status:              string(deployment.Status),
+		StatusReason:        deployment.StatusReason,
+		CreatedAt:           deployment.CreatedAt.Format(time.RFC3339),
+		Links:               links,
 	}
 }
 

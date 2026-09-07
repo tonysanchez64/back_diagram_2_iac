@@ -12,16 +12,16 @@ type DeploymentRepository interface {
 	Create(ctx context.Context, deployment *domain.Deployment) error
 	GetByID(ctx context.Context, id uint) (*domain.Deployment, error)
 	UpdateStatus(ctx context.Context, id uint, status domain.DeploymentStatus, reason string) error
-	UpdateExecutionDetails(ctx context.Context, id uint, providerID string, status domain.DeploymentStatus, reason string) error
+	UpdateExecutionDetails(ctx context.Context, id uint, providerID, providerOperationID string, status domain.DeploymentStatus, reason string) error
 	List(ctx context.Context, page, limit int) ([]*domain.Deployment, int64, error)
 	ListByDiagramID(ctx context.Context, diagramID uint, page, limit int) ([]*domain.Deployment, int64, error)
 }
 
 type Deployer interface {
-	Deploy(ctx context.Context, diagram *domain.Diagram, target *domain.Target) (string, error)
+	Deploy(ctx context.Context, diagram *domain.Diagram, target *domain.Target) (providerID, providerOperationID string, err error)
 	Status(ctx context.Context, ProviderID string, target *domain.Target) (domain.DeploymentStatus, string, error)
 	Destroy(ctx context.Context, ProviderID string, diagram *domain.Diagram, target *domain.Target) error
-	Logs(ctx context.Context, ProviderID string, target *domain.Target) ([]domain.LogEntry, error)
+	Logs(ctx context.Context, ProviderID, ProviderOperationID string, target *domain.Target) ([]domain.LogEntry, error)
 	Cancel(ctx context.Context, ProviderID string, target *domain.Target) error
 }
 
@@ -179,16 +179,21 @@ func (s *DeploymentService) Destroy(ctx context.Context, deploymentID, projectID
 	if dep.Status == domain.DeploymentStatusDestroyed || dep.Status == domain.DeploymentStatusDestroying || dep.Status == domain.DeploymentStatusCancelled {
 		return dep, nil
 	}
-
-	diagram, err := s.diagramLifecycle.GetByID(ctx, diagramID, projectID, userID)
-	if err != nil {
-		return nil, fmt.Errorf("DeploymentService.Destroy - error getting diagram: %w", err)
-	}
-	if diagram.Status != domain.DiagramStatusDeployed {
+	if dep.ProviderID == "" {
 		return nil, fmt.Errorf(
-			"DeploymentService.Destroy - %w: diagram must be DEPLOYED before destruction, current status is %s",
+			"DeploymentService.Destroy - %w: deployment has no provider resource",
 			domain.ErrInvalidStatusTransition,
-			diagram.Status,
+		)
+	}
+
+	deployments, _, err := s.deploymentRepo.ListByDiagramID(ctx, diagramID, 1, 10000)
+	if err != nil {
+		return nil, fmt.Errorf("DeploymentService.Destroy - error checking deployment history: %w", err)
+	}
+	if isSupersededDeployment(dep, deployments) {
+		return nil, fmt.Errorf(
+			"DeploymentService.Destroy - %w: historical deployment cannot be destroyed",
+			domain.ErrInvalidStatusTransition,
 		)
 	}
 
@@ -232,7 +237,7 @@ func (s *DeploymentService) Logs(ctx context.Context, deploymentID, projectID, d
 		return nil, fmt.Errorf("DeploymentService.Logs - error getting deployer: %w", err)
 	}
 
-	logs, err := deployer.Logs(ctx, dep.ProviderID, target)
+	logs, err := deployer.Logs(ctx, dep.ProviderID, dep.ProviderOperationID, target)
 	if err != nil {
 		return nil, fmt.Errorf("DeploymentService.Logs - error getting logs: %w", err)
 	}
@@ -291,13 +296,20 @@ func (s *DeploymentService) executeDeploymentProcess(ctx context.Context, deploy
 		return
 	}
 
-	providerID, err := deployer.Deploy(ctx, diagram, target)
+	providerID, providerOperationID, err := deployer.Deploy(ctx, diagram, target)
 	if err != nil {
 		s.failDeployment(ctx, deploymentID, dep.DiagramID, projectID, userID, "Error deploying infrastructure", true)
 		return
 	}
 
-	err = s.deploymentRepo.UpdateExecutionDetails(ctx, dep.ID, providerID, domain.DeploymentStatusRunning, "Infrastructure deploying")
+	err = s.deploymentRepo.UpdateExecutionDetails(
+		ctx,
+		dep.ID,
+		providerID,
+		providerOperationID,
+		domain.DeploymentStatusRunning,
+		"Infrastructure deploying",
+	)
 	if err != nil {
 		s.logger.Error("DeploymentService.Deploy - error updating status",
 			slog.Uint64("deployment_id", uint64(deploymentID)),
@@ -400,4 +412,30 @@ func (s *DeploymentService) transitionDiagramIfCurrent(ctx context.Context, diag
 	}
 	_, err = s.diagramLifecycle.TransitionStatus(ctx, diagramID, projectID, userID, next)
 	return err
+}
+
+func isSupersededDeployment(deployment *domain.Deployment, deployments []*domain.Deployment) bool {
+	for _, candidate := range deployments {
+		if candidate.ID == deployment.ID ||
+			candidate.TargetID != deployment.TargetID ||
+			candidate.ProviderID == "" ||
+			candidate.ProviderID != deployment.ProviderID ||
+			!createdAfter(candidate, deployment) {
+			continue
+		}
+
+		switch candidate.Status {
+		case domain.DeploymentStatusRunning,
+			domain.DeploymentStatusSuccess,
+			domain.DeploymentStatusDestroying,
+			domain.DeploymentStatusDestroyed:
+			return true
+		}
+	}
+	return false
+}
+
+func createdAfter(candidate, reference *domain.Deployment) bool {
+	return candidate.CreatedAt.After(reference.CreatedAt) ||
+		(candidate.CreatedAt.Equal(reference.CreatedAt) && candidate.ID > reference.ID)
 }

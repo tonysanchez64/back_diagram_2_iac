@@ -58,11 +58,12 @@ func (r *GormDeploymentRepo) UpdateStatus(ctx context.Context, id uint, status d
 	return nil
 }
 
-func (r *GormDeploymentRepo) UpdateExecutionDetails(ctx context.Context, id uint, providerID string, status domain.DeploymentStatus, reason string) error {
+func (r *GormDeploymentRepo) UpdateExecutionDetails(ctx context.Context, id uint, providerID, providerOperationID string, status domain.DeploymentStatus, reason string) error {
 	updates := map[string]interface{}{
-		"provider_id":   providerID,
-		"status":        status,
-		"status_reason": reason,
+		"provider_id":           providerID,
+		"provider_operation_id": providerOperationID,
+		"status":                status,
+		"status_reason":         reason,
 	}
 	result := r.db.WithContext(ctx).Model(&models.DeploymentModel{}).Where("id = ?", id).Updates(updates)
 	if result.Error != nil {

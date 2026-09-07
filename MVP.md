@@ -1,6 +1,6 @@
 # MVP Specification - Diagram2IaC (Go)
 ## 1. Overview
-Diagram2IaC is a visual tool that allows users to design cloud infrastructure (AWS) through interactive diagrams. The platform automatically translates these visual components into Infrastructure as Code (Terraform) and deploys it.
+Diagram2IaC is a visual tool that allows users to design AWS infrastructure through interactive diagrams. The current provider adapter translates the diagram into an AWS CloudFormation template and deploys it.
 
 ## 2. Data Hierarchy
 The system is organized into two primary levels:
@@ -20,7 +20,7 @@ Generation & Deployment (Create Infrastructure): The user clicks "Create Infrast
 
 The Go API translates the validated diagram data into an AWS CloudFormation template.
 
-The API creates and monitors an AWS CloudFormation stack.
+The API creates the deterministic AWS CloudFormation stack when it does not exist and updates it when it already exists.
 
 CloudFormation provisions the physical AWS resources.
 
@@ -39,5 +39,7 @@ Amazon EC2: Compute instance (Properties: AMI, Instance Type).
 Backend: Go (standard net/http routing).
 
 IaC Engine: AWS CloudFormation.
+
+Deployment providers are isolated behind the backend deployer interface. Deployment IDs, status, reasons, and logs are normalized before they reach the frontend so another engine can be added without coupling the UI to CloudFormation response formats.
 
 Database: PostgreSQL (for persisting Project states, Diagram JSON payloads, and configurations).

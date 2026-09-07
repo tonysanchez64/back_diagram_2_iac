@@ -13,14 +13,15 @@ func toDomainDeployment(m *models.DeploymentModel) *domain.Deployment {
 	}
 
 	return &domain.Deployment{
-		ID:           m.ID,
-		CreatedAt:    m.CreatedAt,
-		UpdatedAt:    m.UpdatedAt,
-		DiagramID:    m.DiagramID,
-		TargetID:     m.TargetID,
-		ProviderID:   m.ProviderID,
-		Status:       m.Status,
-		StatusReason: m.StatusReason,
+		ID:                  m.ID,
+		CreatedAt:           m.CreatedAt,
+		UpdatedAt:           m.UpdatedAt,
+		DiagramID:           m.DiagramID,
+		TargetID:            m.TargetID,
+		ProviderID:          m.ProviderID,
+		ProviderOperationID: m.ProviderOperationID,
+		Status:              m.Status,
+		StatusReason:        m.StatusReason,
 	}
 }
 
@@ -36,10 +37,11 @@ func toEntityDeployment(d *domain.Deployment) *models.DeploymentModel {
 			CreatedAt: d.CreatedAt,
 			UpdatedAt: d.UpdatedAt,
 		},
-		DiagramID:    d.DiagramID,
-		TargetID:     d.TargetID,
-		ProviderID:   d.ProviderID,
-		Status:       d.Status,
-		StatusReason: d.StatusReason,
+		DiagramID:           d.DiagramID,
+		TargetID:            d.TargetID,
+		ProviderID:          d.ProviderID,
+		ProviderOperationID: d.ProviderOperationID,
+		Status:              d.Status,
+		StatusReason:        d.StatusReason,
 	}
 }

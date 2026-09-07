@@ -36,9 +36,9 @@ type lifecycleTestDeployer struct {
 	destroyCalled chan struct{}
 }
 
-func (d *lifecycleTestDeployer) Deploy(_ context.Context, _ *domain.Diagram, _ *domain.Target) (string, error) {
+func (d *lifecycleTestDeployer) Deploy(_ context.Context, _ *domain.Diagram, _ *domain.Target) (string, string, error) {
 	d.deployCalled <- struct{}{}
-	return "stack-123", nil
+	return "stack-123", "operation-123", nil
 }
 
 func (d *lifecycleTestDeployer) Status(_ context.Context, _ string, _ *domain.Target) (domain.DeploymentStatus, string, error) {
@@ -50,7 +50,7 @@ func (d *lifecycleTestDeployer) Destroy(_ context.Context, _ string, _ *domain.D
 	return nil
 }
 
-func (d *lifecycleTestDeployer) Logs(_ context.Context, _ string, _ *domain.Target) ([]domain.LogEntry, error) {
+func (d *lifecycleTestDeployer) Logs(_ context.Context, _, _ string, _ *domain.Target) ([]domain.LogEntry, error) {
 	return nil, nil
 }
 
@@ -270,6 +270,7 @@ func TestDeploymentService_Destroy_StateTransition(t *testing.T) {
 
 	// Test Destroy from SUCCESS state
 	dep := domain.NewDeployment(diagram.ID, 1)
+	dep.ProviderID = "stack-deployed"
 	dep.Status = domain.DeploymentStatusSuccess
 	err = depRepo.Create(ctx, dep)
 	assert.NoError(t, err)
@@ -283,12 +284,51 @@ func TestDeploymentService_Destroy_StateTransition(t *testing.T) {
 	assert.NoError(t, err)
 
 	depDraft := domain.NewDeployment(diagram.ID, 1)
+	depDraft.ProviderID = "stack-draft"
 	depDraft.Status = domain.DeploymentStatusSuccess
 	err = depRepo.Create(ctx, depDraft)
 	assert.NoError(t, err)
 
-	notDestroyed, err := service.Destroy(ctx, depDraft.ID, project.ID, diagram.ID, testUserID)
-	assert.Nil(t, notDestroyed)
+	destroyedFromDraft, err := service.Destroy(ctx, depDraft.ID, project.ID, diagram.ID, testUserID)
+	assert.NoError(t, err)
+	assert.Equal(t, domain.DeploymentStatusDestroying, destroyedFromDraft.Status)
+}
+
+func TestDeploymentService_Destroy_RejectsHistoricalDeployment(t *testing.T) {
+	service, depRepo, diagRepo, projRepo := setupDeploymentTestServices(t)
+	ctx := context.Background()
+	testUserID := "historical-destroy-user"
+
+	project := &domain.Project{Name: "Historical Destroy", UserID: testUserID}
+	require.NoError(t, projRepo.Create(ctx, project))
+
+	diagram := &domain.Diagram{
+		Name:      "Historical Diagram",
+		ProjectID: project.ID,
+		Status:    domain.DiagramStatusDraft,
+	}
+	require.NoError(t, diagRepo.Create(ctx, diagram))
+
+	historical := domain.NewDeployment(diagram.ID, 1)
+	historical.ProviderID = "shared-stack"
+	historical.Status = domain.DeploymentStatusSuccess
+	require.NoError(t, depRepo.Create(ctx, historical))
+
+	time.Sleep(time.Millisecond)
+
+	current := domain.NewDeployment(diagram.ID, 1)
+	current.ProviderID = "shared-stack"
+	current.Status = domain.DeploymentStatusSuccess
+	require.NoError(t, depRepo.Create(ctx, current))
+
+	destroyed, err := service.Destroy(
+		ctx,
+		historical.ID,
+		project.ID,
+		diagram.ID,
+		testUserID,
+	)
+	assert.Nil(t, destroyed)
 	assert.ErrorIs(t, err, domain.ErrInvalidStatusTransition)
 }
 
@@ -341,7 +381,9 @@ func TestDeploymentService_DiagramLifecycle(t *testing.T) {
 
 	require.Eventually(t, func() bool {
 		storedDeployment, getErr := depRepo.GetByID(ctx, deployment.ID)
-		return getErr == nil && storedDeployment.ProviderID == "stack-123"
+		return getErr == nil &&
+			storedDeployment.ProviderID == "stack-123" &&
+			storedDeployment.ProviderOperationID == "operation-123"
 	}, time.Second, 10*time.Millisecond)
 
 	deployer.status = domain.DeploymentStatusSuccess

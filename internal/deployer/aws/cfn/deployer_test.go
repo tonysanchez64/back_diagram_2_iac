@@ -17,10 +17,18 @@ import (
 // mockCfnClient implements CloudFormationClient for testing.
 type mockCfnClient struct {
 	createStackFn         func(ctx context.Context, params *cloudformation.CreateStackInput, optFns ...func(*cloudformation.Options)) (*cloudformation.CreateStackOutput, error)
+	updateStackFn         func(ctx context.Context, params *cloudformation.UpdateStackInput, optFns ...func(*cloudformation.Options)) (*cloudformation.UpdateStackOutput, error)
 	describeStacksFn      func(ctx context.Context, params *cloudformation.DescribeStacksInput, optFns ...func(*cloudformation.Options)) (*cloudformation.DescribeStacksOutput, error)
 	deleteStackFn         func(ctx context.Context, params *cloudformation.DeleteStackInput, optFns ...func(*cloudformation.Options)) (*cloudformation.DeleteStackOutput, error)
 	describeStackEventsFn func(ctx context.Context, params *cloudformation.DescribeStackEventsInput, optFns ...func(*cloudformation.Options)) (*cloudformation.DescribeStackEventsOutput, error)
 	cancelUpdateStackFn   func(ctx context.Context, params *cloudformation.CancelUpdateStackInput, optFns ...func(*cloudformation.Options)) (*cloudformation.CancelUpdateStackOutput, error)
+}
+
+func (m *mockCfnClient) UpdateStack(ctx context.Context, params *cloudformation.UpdateStackInput, optFns ...func(*cloudformation.Options)) (*cloudformation.UpdateStackOutput, error) {
+	if m.updateStackFn != nil {
+		return m.updateStackFn(ctx, params, optFns...)
+	}
+	return &cloudformation.UpdateStackOutput{StackId: aws.String("arn:aws:cloudformation:us-east-1:123456789012:stack/test-stack/id")}, nil
 }
 
 func (m *mockCfnClient) CreateStack(ctx context.Context, params *cloudformation.CreateStackInput, optFns ...func(*cloudformation.Options)) (*cloudformation.CreateStackOutput, error) {
@@ -72,7 +80,7 @@ func testTargetAWS() *domain.Target {
 	}
 }
 
-func testDiagramValid() *domain.Diagram{
+func testDiagramValid() *domain.Diagram {
 	return &domain.Diagram{
 		ID:        1,
 		ProjectID: 10,
@@ -103,10 +111,12 @@ func TestCfnDeployer_Constructors(t *testing.T) {
 }
 
 func TestCfnDeployer_Deploy_Success(t *testing.T) {
+	var requestToken string
 	mock := &mockCfnClient{
 		createStackFn: func(ctx context.Context, params *cloudformation.CreateStackInput, optFns ...func(*cloudformation.Options)) (*cloudformation.CreateStackOutput, error) {
 			assert.Equal(t, "project-10-diagram-1", *params.StackName)
 			assert.Contains(t, *params.TemplateBody, "AWS::EC2::VPC")
+			requestToken = aws.ToString(params.ClientRequestToken)
 			return &cloudformation.CreateStackOutput{
 				StackId: aws.String("arn:aws:cloudformation:us-east-1:123456789:stack/project-10-diagram-1/xyz"),
 			}, nil
@@ -117,9 +127,84 @@ func TestCfnDeployer_Deploy_Success(t *testing.T) {
 		return mock, nil
 	})
 
-	stackID, err := deployer.Deploy(context.Background(), testDiagramValid(), testTargetAWS())
+	stackID, operationID, err := deployer.Deploy(context.Background(), testDiagramValid(), testTargetAWS())
 	require.NoError(t, err)
 	assert.Equal(t, "arn:aws:cloudformation:us-east-1:123456789:stack/project-10-diagram-1/xyz", stackID)
+	assert.NotEmpty(t, operationID)
+	assert.Equal(t, operationID, requestToken)
+}
+
+func TestCfnDeployer_Deploy_UpdatesExistingStack(t *testing.T) {
+	stackID := "arn:aws:cloudformation:us-east-1:123456789:stack/project-10-diagram-1/xyz"
+	var requestToken string
+	mock := &mockCfnClient{
+		describeStacksFn: func(ctx context.Context, params *cloudformation.DescribeStacksInput, optFns ...func(*cloudformation.Options)) (*cloudformation.DescribeStacksOutput, error) {
+			assert.Equal(t, "project-10-diagram-1", *params.StackName)
+			return &cloudformation.DescribeStacksOutput{
+				Stacks: []types.Stack{{StackId: aws.String(stackID)}},
+			}, nil
+		},
+		updateStackFn: func(ctx context.Context, params *cloudformation.UpdateStackInput, optFns ...func(*cloudformation.Options)) (*cloudformation.UpdateStackOutput, error) {
+			assert.Equal(t, stackID, *params.StackName)
+			assert.Contains(t, *params.TemplateBody, "AWS::EC2::VPC")
+			requestToken = aws.ToString(params.ClientRequestToken)
+			return &cloudformation.UpdateStackOutput{StackId: aws.String(stackID)}, nil
+		},
+	}
+
+	deployer := NewCfnDeployerWithClientFactory(func(ctx context.Context, target *domain.Target) (CloudFormationClient, error) {
+		return mock, nil
+	})
+
+	actualStackID, operationID, err := deployer.Deploy(context.Background(), testDiagramValid(), testTargetAWS())
+	require.NoError(t, err)
+	assert.Equal(t, stackID, actualStackID)
+	assert.NotEmpty(t, operationID)
+	assert.Equal(t, operationID, requestToken)
+}
+
+func TestCfnDeployer_Deploy_NoChangesIsSuccessful(t *testing.T) {
+	stackID := "arn:aws:cloudformation:us-east-1:123456789:stack/project-10-diagram-1/xyz"
+	mock := &mockCfnClient{
+		describeStacksFn: func(ctx context.Context, params *cloudformation.DescribeStacksInput, optFns ...func(*cloudformation.Options)) (*cloudformation.DescribeStacksOutput, error) {
+			return &cloudformation.DescribeStacksOutput{
+				Stacks: []types.Stack{{StackId: aws.String(stackID)}},
+			}, nil
+		},
+		updateStackFn: func(ctx context.Context, params *cloudformation.UpdateStackInput, optFns ...func(*cloudformation.Options)) (*cloudformation.UpdateStackOutput, error) {
+			return nil, errors.New("ValidationError: No updates are to be performed.")
+		},
+	}
+
+	deployer := NewCfnDeployerWithClientFactory(func(ctx context.Context, target *domain.Target) (CloudFormationClient, error) {
+		return mock, nil
+	})
+
+	actualStackID, operationID, err := deployer.Deploy(context.Background(), testDiagramValid(), testTargetAWS())
+	require.NoError(t, err)
+	assert.Equal(t, stackID, actualStackID)
+	assert.NotEmpty(t, operationID)
+}
+
+func TestCfnDeployer_Deploy_UpdateError(t *testing.T) {
+	mock := &mockCfnClient{
+		describeStacksFn: func(ctx context.Context, params *cloudformation.DescribeStacksInput, optFns ...func(*cloudformation.Options)) (*cloudformation.DescribeStacksOutput, error) {
+			return &cloudformation.DescribeStacksOutput{
+				Stacks: []types.Stack{{StackId: aws.String("stack-123")}},
+			}, nil
+		},
+		updateStackFn: func(ctx context.Context, params *cloudformation.UpdateStackInput, optFns ...func(*cloudformation.Options)) (*cloudformation.UpdateStackOutput, error) {
+			return nil, errors.New("update rejected")
+		},
+	}
+
+	deployer := NewCfnDeployerWithClientFactory(func(ctx context.Context, target *domain.Target) (CloudFormationClient, error) {
+		return mock, nil
+	})
+
+	_, _, err := deployer.Deploy(context.Background(), testDiagramValid(), testTargetAWS())
+	assert.Error(t, err)
+	assert.Contains(t, err.Error(), "failed to update stack")
 }
 
 type dummyCredentials struct{}
@@ -135,7 +220,7 @@ func TestCfnDeployer_Deploy_InvalidCredentials(t *testing.T) {
 		Credentials: dummyCredentials{},
 	}
 
-	_, err := deployer.Deploy(context.Background(), testDiagramValid(), target)
+	_, _, err := deployer.Deploy(context.Background(), testDiagramValid(), target)
 	assert.Error(t, err)
 	assert.True(t, errors.Is(err, domain.ErrInvalidCredentials))
 }
@@ -159,7 +244,7 @@ func TestCfnDeployer_Deploy_TranslateError(t *testing.T) {
 		},
 	}
 
-	_, err := deployer.Deploy(context.Background(), diag, testTargetAWS())
+	_, _, err := deployer.Deploy(context.Background(), diag, testTargetAWS())
 	assert.Error(t, err)
 	assert.Contains(t, err.Error(), "failed to translate diagram")
 }
@@ -175,7 +260,7 @@ func TestCfnDeployer_Deploy_AWSError(t *testing.T) {
 		return mock, nil
 	})
 
-	_, err := deployer.Deploy(context.Background(), testDiagramValid(), testTargetAWS())
+	_, _, err := deployer.Deploy(context.Background(), testDiagramValid(), testTargetAWS())
 	assert.Error(t, err)
 	assert.Contains(t, err.Error(), "failed to create stack")
 }
@@ -318,12 +403,28 @@ func TestCfnDeployer_Destroy_AWSError(t *testing.T) {
 
 func TestCfnDeployer_Logs_Success(t *testing.T) {
 	now := time.Now().Truncate(time.Second)
+	later := now.Add(time.Second)
 	mock := &mockCfnClient{
 		describeStackEventsFn: func(ctx context.Context, params *cloudformation.DescribeStackEventsInput, optFns ...func(*cloudformation.Options)) (*cloudformation.DescribeStackEventsOutput, error) {
 			assert.Equal(t, "stack-123", *params.StackName)
+			if aws.ToString(params.NextToken) == "page-2" {
+				return &cloudformation.DescribeStackEventsOutput{
+					StackEvents: []types.StackEvent{
+						{
+							ClientRequestToken:   aws.String("operation-123"),
+							ResourceType:         aws.String("AWS::EC2::Subnet"),
+							LogicalResourceId:    aws.String("Ressubnet1"),
+							ResourceStatus:       types.ResourceStatusCreateFailed,
+							ResourceStatusReason: aws.String("CIDR conflict"),
+							Timestamp:            &later,
+						},
+					},
+				}, nil
+			}
 			return &cloudformation.DescribeStackEventsOutput{
 				StackEvents: []types.StackEvent{
 					{
+						ClientRequestToken:   aws.String("operation-123"),
 						ResourceType:         aws.String("AWS::EC2::VPC"),
 						LogicalResourceId:    aws.String("Resvpc1"),
 						ResourceStatus:       types.ResourceStatusCreateComplete,
@@ -331,13 +432,14 @@ func TestCfnDeployer_Logs_Success(t *testing.T) {
 						Timestamp:            &now,
 					},
 					{
-						ResourceType:         aws.String("AWS::EC2::Subnet"),
-						LogicalResourceId:    aws.String("Ressubnet1"),
-						ResourceStatus:       types.ResourceStatusCreateFailed,
-						ResourceStatusReason: aws.String("CIDR conflict"),
-						Timestamp:            nil, // Test nil timestamp fallback
+						ClientRequestToken: aws.String("operation-older"),
+						ResourceType:       aws.String("AWS::EC2::VPC"),
+						LogicalResourceId:  aws.String("OlderVPC"),
+						ResourceStatus:     types.ResourceStatusUpdateComplete,
+						Timestamp:          &now,
 					},
 				},
+				NextToken: aws.String("page-2"),
 			}, nil
 		},
 	}
@@ -346,14 +448,14 @@ func TestCfnDeployer_Logs_Success(t *testing.T) {
 		return mock, nil
 	})
 
-	logs, err := deployer.Logs(context.Background(), "stack-123", testTargetAWS())
+	logs, err := deployer.Logs(context.Background(), "stack-123", "operation-123", testTargetAWS())
 	require.NoError(t, err)
 	require.Len(t, logs, 2)
 
 	assert.Equal(t, now, logs[0].Timestamp)
 	assert.Equal(t, "[AWS::EC2::VPC] Resvpc1: CREATE_COMPLETE", logs[0].Message)
 
-	assert.False(t, logs[1].Timestamp.IsZero())
+	assert.Equal(t, now.Add(time.Second), logs[1].Timestamp)
 	assert.Equal(t, "[AWS::EC2::Subnet] Ressubnet1: CREATE_FAILED - CIDR conflict", logs[1].Message)
 }
 
@@ -368,7 +470,7 @@ func TestCfnDeployer_Logs_AWSError(t *testing.T) {
 		return mock, nil
 	})
 
-	_, err := deployer.Logs(context.Background(), "stack-123", testTargetAWS())
+	_, err := deployer.Logs(context.Background(), "stack-123", "operation-123", testTargetAWS())
 	assert.Error(t, err)
 	assert.Contains(t, err.Error(), "failed to describe stack events")
 }

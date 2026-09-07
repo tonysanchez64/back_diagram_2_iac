@@ -2,6 +2,7 @@ package domain
 
 import (
 	"fmt"
+	"reflect"
 	"time"
 )
 
@@ -91,7 +92,8 @@ func (d *Diagram) AssignTarget(targetID *uint) error {
 	return nil
 }
 
-// UpdateData updates the graph payload, validates graph integrity, and transitions status to DRAFT.
+// UpdateData updates the graph payload and invalidates validation only when
+// deployable content changes. Node positions are presentation metadata.
 func (d *Diagram) UpdateData(data *DiagramData) error {
 	if !d.CanEdit() {
 		return fmt.Errorf("%w: cannot edit diagram in status %s", ErrInvalidStatusTransition, d.Status)
@@ -99,9 +101,76 @@ func (d *Diagram) UpdateData(data *DiagramData) error {
 	if err := data.ValidateIntegrity(); err != nil {
 		return err
 	}
-	if err := d.TransitionTo(DiagramStatusDraft); err != nil {
-		return err
+	if !sameDeployableContent(d.Data, *data) {
+		if err := d.TransitionTo(DiagramStatusDraft); err != nil {
+			return err
+		}
 	}
 	d.Data = *data
 	return nil
+}
+
+func sameDeployableContent(current, next DiagramData) bool {
+	if len(current.Nodes) != len(next.Nodes) || len(current.Edges) != len(next.Edges) {
+		return false
+	}
+
+	currentNodes, ok := nodesByID(current.Nodes)
+	if !ok {
+		return false
+	}
+	nextNodes, ok := nodesByID(next.Nodes)
+	if !ok {
+		return false
+	}
+	for id, currentNode := range currentNodes {
+		nextNode, exists := nextNodes[id]
+		if !exists ||
+			currentNode.Type != nextNode.Type ||
+			!sameProperties(currentNode.Properties, nextNode.Properties) {
+			return false
+		}
+	}
+
+	return reflect.DeepEqual(edgeCounts(current.Edges), edgeCounts(next.Edges))
+}
+
+func nodesByID(nodes []Node) (map[string]Node, bool) {
+	result := make(map[string]Node, len(nodes))
+	for _, node := range nodes {
+		if _, exists := result[node.ID]; exists {
+			return nil, false
+		}
+		result[node.ID] = node
+	}
+	return result, true
+}
+
+func sameProperties(
+	current map[PropertyKey]interface{},
+	next map[PropertyKey]interface{},
+) bool {
+	if len(current) != len(next) {
+		return false
+	}
+	for key, currentValue := range current {
+		nextValue, exists := next[key]
+		if !exists || !reflect.DeepEqual(currentValue, nextValue) {
+			return false
+		}
+	}
+	return true
+}
+
+type edgeKey struct {
+	sourceID string
+	targetID string
+}
+
+func edgeCounts(edges []Edge) map[edgeKey]int {
+	counts := make(map[edgeKey]int, len(edges))
+	for _, edge := range edges {
+		counts[edgeKey{sourceID: edge.SourceID, targetID: edge.TargetID}]++
+	}
+	return counts
 }

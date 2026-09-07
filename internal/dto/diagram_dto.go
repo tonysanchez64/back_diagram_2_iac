@@ -26,29 +26,29 @@ type DiagramResponse struct {
 
 func ToDiagramResponse(d *domain.Diagram) DiagramResponse {
 	nodesDTO := make([]NodeDTO, 0, len(d.Data.Nodes))
-    for _, n := range d.Data.Nodes {
-        dtoProps := make(map[string]interface{}, len(n.Properties))
-        for k, v := range n.Properties {
-            dtoProps[string(k)] = v
-        }
-        nodesDTO = append(nodesDTO, NodeDTO{
-            ID:   n.ID,
-            Type: n.Type,
-            Position: PositionDTO{
-                X: n.Position.X,
-                Y: n.Position.Y,
-            },
-            Properties: dtoProps,
-        })
-    }
+	for _, n := range d.Data.Nodes {
+		dtoProps := make(map[string]interface{}, len(n.Properties))
+		for k, v := range n.Properties {
+			dtoProps[string(k)] = v
+		}
+		nodesDTO = append(nodesDTO, NodeDTO{
+			ID:   n.ID,
+			Type: n.Type,
+			Position: PositionDTO{
+				X: n.Position.X,
+				Y: n.Position.Y,
+			},
+			Properties: dtoProps,
+		})
+	}
 
-    edgesDTO := make([]EdgeDTO, 0, len(d.Data.Edges))
-    for _, e := range d.Data.Edges {
-        edgesDTO = append(edgesDTO, EdgeDTO{
-            SourceID: e.SourceID,
-            TargetID: e.TargetID,
-        })
-    }
+	edgesDTO := make([]EdgeDTO, 0, len(d.Data.Edges))
+	for _, e := range d.Data.Edges {
+		edgesDTO = append(edgesDTO, EdgeDTO{
+			SourceID: e.SourceID,
+			TargetID: e.TargetID,
+		})
+	}
 
 	return DiagramResponse{
 		ID:        d.ID,
@@ -83,52 +83,52 @@ func (req *CreateDiagramRequest) ToModel(projectID uint) *domain.Diagram {
 }
 
 type DiagramDataRequest struct {
-    Nodes []NodeDTO `json:"nodes" binding:"required,dive"`
-    Edges []EdgeDTO `json:"edges" binding:"dive"`
+	Nodes []NodeDTO `json:"nodes" binding:"required,dive"`
+	Edges []EdgeDTO `json:"edges" binding:"dive"`
 }
 
 type NodeDTO struct {
-    ID       string   `json:"id" binding:"required"`
-    Type     domain.ResourceType   `json:"type" binding:"required"`
-    Position PositionDTO `json:"position" binding:"required"`
+	ID         string                 `json:"id" binding:"required"`
+	Type       domain.ResourceType    `json:"type" binding:"required"`
+	Position   PositionDTO            `json:"position" binding:"required"`
 	Properties map[string]interface{} `json:"properties"`
 }
 
 type EdgeDTO struct {
-	SourceID  string `json:"source_id" binding:"required"`
-    TargetID  string `json:"target_id" binding:"required"`
+	SourceID string `json:"source_id" binding:"required"`
+	TargetID string `json:"target_id" binding:"required"`
 }
 
 type PositionDTO struct {
-    X float64 `json:"x" binding:"required"`
-    Y float64 `json:"y" binding:"required"`
+	X float64 `json:"x"`
+	Y float64 `json:"y"`
 }
 
 func (req *DiagramDataRequest) ToModel() *domain.DiagramData {
-    nodes := make([]domain.Node, len(req.Nodes))
-    for i, n := range req.Nodes {
-        props := make(map[domain.PropertyKey]interface{}, len(n.Properties))
-        for k, v := range n.Properties {
-            props[domain.PropertyKey(k)] = v
-        }
-        nodes[i] = domain.Node{
-            ID:         n.ID,
-            Type:       n.Type,
-            Position:   domain.Position{X: n.Position.X, Y: n.Position.Y},
-            Properties: props,
-        }
-    }
+	nodes := make([]domain.Node, len(req.Nodes))
+	for i, n := range req.Nodes {
+		props := make(map[domain.PropertyKey]interface{}, len(n.Properties))
+		for k, v := range n.Properties {
+			props[domain.PropertyKey(k)] = v
+		}
+		nodes[i] = domain.Node{
+			ID:         n.ID,
+			Type:       n.Type,
+			Position:   domain.Position{X: n.Position.X, Y: n.Position.Y},
+			Properties: props,
+		}
+	}
 
-    edges := make([]domain.Edge, len(req.Edges))
-    for i, e := range req.Edges {
-        edges[i] = domain.Edge{
-            SourceID: e.SourceID,
-            TargetID: e.TargetID,
-        }
-    }
+	edges := make([]domain.Edge, len(req.Edges))
+	for i, e := range req.Edges {
+		edges[i] = domain.Edge{
+			SourceID: e.SourceID,
+			TargetID: e.TargetID,
+		}
+	}
 
-    return &domain.DiagramData{
-        Nodes: nodes,
-        Edges: edges,
-    }
+	return &domain.DiagramData{
+		Nodes: nodes,
+		Edges: edges,
+	}
 }

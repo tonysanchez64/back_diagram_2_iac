@@ -1610,15 +1610,13 @@ const docTemplate = `{
                 "aws_vpc",
                 "aws_subnet",
                 "aws_security_group",
-                "aws_ec2_instance",
-                "aws_s3_bucket"
+                "aws_ec2_instance"
             ],
             "x-enum-varnames": [
                 "ResourceTypeAWSVPC",
                 "ResourceTypeAWSSubnet",
                 "ResourceTypeAWSSecurityGroup",
-                "ResourceTypeAWSEC2Instance",
-                "ResourceTypeAWSS3Bucket"
+                "ResourceTypeAWSEC2Instance"
             ]
         },
         "dto.CreateDeploymentRequest": {
@@ -1866,10 +1864,6 @@ const docTemplate = `{
         },
         "dto.PositionDTO": {
             "type": "object",
-            "required": [
-                "x",
-                "y"
-            ],
             "properties": {
                 "x": {
                     "type": "number"
@@ -1919,6 +1913,9 @@ const docTemplate = `{
                 },
                 "provider": {
                     "$ref": "#/definitions/domain.Provider"
+                },
+                "region": {
+                    "type": "string"
                 },
                 "updatedAt": {
                     "type": "string"

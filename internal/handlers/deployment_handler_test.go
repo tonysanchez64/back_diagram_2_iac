@@ -200,6 +200,24 @@ func TestDeploymentHandler_Deploy_NotFound(t *testing.T) {
 	assert.Equal(t, http.StatusNotFound, resp.Code)
 }
 
+func TestDeploymentHandler_Deploy_InvalidDiagramState(t *testing.T) {
+	service := &mockDeploymentService{
+		deployFn: func(ctx context.Context, diagramID uint, targetID uint, projectID uint, userID string) (*domain.Deployment, error) {
+			return nil, fmt.Errorf("%w: diagram must be validated", domain.ErrInvalidStatusTransition)
+		},
+	}
+	router := setupHandlerRouter(service)
+
+	body := bytes.NewBufferString(`{"target_id": 10}`)
+	req, _ := http.NewRequest("POST", "/api/v1/projects/1/diagrams/1/deployments", body)
+	req.Header.Set("Content-Type", "application/json")
+	resp := httptest.NewRecorder()
+
+	router.ServeHTTP(resp, req)
+
+	assert.Equal(t, http.StatusConflict, resp.Code)
+}
+
 func TestDeploymentHandler_Deploy_InternalError(t *testing.T) {
 	service := &mockDeploymentService{
 		deployFn: func(ctx context.Context, diagramID uint, targetID uint, projectID uint, userID string) (*domain.Deployment, error) {
@@ -478,7 +496,7 @@ func TestDeploymentHandler_Cancel_InvalidState(t *testing.T) {
 
 	router.ServeHTTP(resp, req)
 
-	assert.Equal(t, http.StatusBadRequest, resp.Code)
+	assert.Equal(t, http.StatusConflict, resp.Code)
 }
 
 func TestDeploymentHandler_Cancel_NotFound(t *testing.T) {
@@ -555,7 +573,7 @@ func TestDeploymentHandler_Destroy_InvalidState(t *testing.T) {
 
 	router.ServeHTTP(resp, req)
 
-	assert.Equal(t, http.StatusBadRequest, resp.Code)
+	assert.Equal(t, http.StatusConflict, resp.Code)
 }
 
 func TestDeploymentHandler_Destroy_NotFound(t *testing.T) {

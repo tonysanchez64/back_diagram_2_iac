@@ -3,6 +3,7 @@ package services
 import (
 	"context"
 	"fmt"
+
 	"github.com/tonysanchez64/diagram2iac/internal/domain"
 )
 
@@ -75,6 +76,28 @@ func (s *DiagramService) GetByID(ctx context.Context, id uint, projectID uint, u
 	if err != nil {
 		return nil, fmt.Errorf("DiagramService.GetByID - error getting diagram: %w", err)
 	}
+	return diagram, nil
+}
+
+// TransitionStatus applies and persists a deployment lifecycle transition.
+func (s *DiagramService) TransitionStatus(ctx context.Context, id uint, projectID uint, userID string, next domain.DiagramStatus) (*domain.Diagram, error) {
+	if s.projectReader != nil {
+		if _, err := s.projectReader.GetByID(ctx, projectID, userID); err != nil {
+			return nil, fmt.Errorf("DiagramService.TransitionStatus - parent project not found: %w", err)
+		}
+	}
+
+	diagram, err := s.diagramRepo.GetByIDForUpdate(ctx, id, projectID)
+	if err != nil {
+		return nil, fmt.Errorf("DiagramService.TransitionStatus - error getting diagram: %w", err)
+	}
+	if err := diagram.TransitionTo(next); err != nil {
+		return nil, fmt.Errorf("DiagramService.TransitionStatus - %w", err)
+	}
+	if err := s.diagramRepo.Update(ctx, diagram, projectID); err != nil {
+		return nil, fmt.Errorf("DiagramService.TransitionStatus - error updating diagram status: %w", err)
+	}
+
 	return diagram, nil
 }
 

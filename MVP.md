@@ -12,30 +12,32 @@ Diagrams: The visual canvas. Each project can contain one or multiple diagrams.
 ## 3. User Flow (Use Cases)
 Creation: The user creates a new Project and, within it, a new Diagram.
 
-Design: The user drags and drops elements (nodes) onto the diagram canvas. Clicking on a specific element (e.g., an S3 bucket) opens a configuration panel with 4-5 basic properties (e.g., Bucket Name, Region, Versioning, Public Access).
+Design: The user drags and drops elements (nodes) onto the diagram canvas. Clicking on a resource opens a configuration panel with its deployable properties.
 
 Validation: The user clicks the "Validate" button. The Go API parses the diagram's JSON payload, verifies logical connections (e.g., ensuring a database is within a valid subnet), and checks that all mandatory fields are populated. If successful, the diagram transitions to a Validated state.
 
 Generation & Deployment (Create Infrastructure): The user clicks "Create Infrastructure".
 
-The Go API translates the validated diagram data into Terraform code (.tf files).
+The Go API translates the validated diagram data into an AWS CloudFormation template.
 
-The API executes the Terraform deployment command internally (terraform apply).
+The API creates and monitors an AWS CloudFormation stack.
 
-Terraform securely communicates with AWS to provision the physical resources.
+CloudFormation provisions the physical AWS resources.
 
 ## 4. MVP Scope
 To ensure a feasible and rapid development cycle, the MVP will strictly support AWS and a highly limited subset of resources:
 
-Amazon S3: Storage bucket (Properties: Name, Region, ACL).
+Amazon VPC: Basic networking boundary (Property: CIDR block).
 
-Amazon EC2: Compute instance (Properties: Name, AMI, Instance Type).
+Amazon Subnet: Network segment attached to a VPC (Property: CIDR block).
 
-(Optional) VPC: Basic networking to connect instances.
+Amazon Security Group: Security boundary attached to a VPC.
+
+Amazon EC2: Compute instance (Properties: AMI, Instance Type).
 
 ## 5. Technical Architecture
 Backend: Go (standard net/http routing).
 
-IaC Engine: HashiCorp Terraform (AWS Provider).
+IaC Engine: AWS CloudFormation.
 
 Database: PostgreSQL (for persisting Project states, Diagram JSON payloads, and configurations).

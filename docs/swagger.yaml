@@ -18,14 +18,12 @@ definitions:
     - aws_subnet
     - aws_security_group
     - aws_ec2_instance
-    - aws_s3_bucket
     type: string
     x-enum-varnames:
     - ResourceTypeAWSVPC
     - ResourceTypeAWSSubnet
     - ResourceTypeAWSSecurityGroup
     - ResourceTypeAWSEC2Instance
-    - ResourceTypeAWSS3Bucket
   dto.CreateDeploymentRequest:
     properties:
       target_id:
@@ -195,9 +193,6 @@ definitions:
         type: number
       "y":
         type: number
-    required:
-    - x
-    - "y"
     type: object
   dto.ProjectResponse:
     properties:
@@ -226,6 +221,8 @@ definitions:
         type: string
       provider:
         $ref: '#/definitions/domain.Provider'
+      region:
+        type: string
       updatedAt:
         type: string
     type: object

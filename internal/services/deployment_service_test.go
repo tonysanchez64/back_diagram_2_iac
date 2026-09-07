@@ -4,13 +4,59 @@ import (
 	"context"
 	"log/slog"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"github.com/tonysanchez64/diagram2iac/internal/crypto"
 	"github.com/tonysanchez64/diagram2iac/internal/domain"
 	"github.com/tonysanchez64/diagram2iac/internal/repository"
 	"github.com/tonysanchez64/diagram2iac/internal/services"
 )
+
+type lifecycleTestTargetReader struct {
+	target *domain.Target
+}
+
+func (r *lifecycleTestTargetReader) GetByID(_ context.Context, _ uint, _ string) (*domain.Target, error) {
+	return r.target, nil
+}
+
+type lifecycleTestDeployerFactory struct {
+	deployer *lifecycleTestDeployer
+}
+
+func (f *lifecycleTestDeployerFactory) GetDeployer(_ domain.Provider) (services.Deployer, error) {
+	return f.deployer, nil
+}
+
+type lifecycleTestDeployer struct {
+	status        domain.DeploymentStatus
+	deployCalled  chan struct{}
+	destroyCalled chan struct{}
+}
+
+func (d *lifecycleTestDeployer) Deploy(_ context.Context, _ *domain.Diagram, _ *domain.Target) (string, error) {
+	d.deployCalled <- struct{}{}
+	return "stack-123", nil
+}
+
+func (d *lifecycleTestDeployer) Status(_ context.Context, _ string, _ *domain.Target) (domain.DeploymentStatus, string, error) {
+	return d.status, "", nil
+}
+
+func (d *lifecycleTestDeployer) Destroy(_ context.Context, _ string, _ *domain.Diagram, _ *domain.Target) error {
+	d.destroyCalled <- struct{}{}
+	return nil
+}
+
+func (d *lifecycleTestDeployer) Logs(_ context.Context, _ string, _ *domain.Target) ([]domain.LogEntry, error) {
+	return nil, nil
+}
+
+func (d *lifecycleTestDeployer) Cancel(_ context.Context, _ string, _ *domain.Target) error {
+	return nil
+}
 
 func setupDeploymentTestServices(t *testing.T) (*services.DeploymentService, *repository.GormDeploymentRepo, *repository.GormDiagramRepo, *repository.GormProjectRepo) {
 	db := setupTestDB(t)
@@ -181,6 +227,34 @@ func TestDeploymentService_Deploy_AntiIDOR(t *testing.T) {
 	assert.Empty(t, deployments)
 }
 
+func TestDeploymentService_Deploy_RejectsUnvalidatedDiagram(t *testing.T) {
+	service, depRepo, diagRepo, projRepo := setupDeploymentTestServices(t)
+	ctx := context.Background()
+	userID := "diagram-owner"
+
+	project := &domain.Project{Name: "Owner Proj", UserID: userID}
+	err := projRepo.Create(ctx, project)
+	assert.NoError(t, err)
+
+	diagram := &domain.Diagram{
+		Name:      "Draft Diagram",
+		ProjectID: project.ID,
+		Status:    domain.DiagramStatusDraft,
+	}
+	err = diagRepo.Create(ctx, diagram)
+	assert.NoError(t, err)
+
+	deployment, err := service.Deploy(ctx, diagram.ID, 1, project.ID, userID)
+
+	assert.Nil(t, deployment)
+	assert.ErrorIs(t, err, domain.ErrInvalidStatusTransition)
+
+	deployments, total, listErr := depRepo.ListByDiagramID(ctx, diagram.ID, 1, 10)
+	assert.NoError(t, listErr)
+	assert.Zero(t, total)
+	assert.Empty(t, deployments)
+}
+
 func TestDeploymentService_Destroy_StateTransition(t *testing.T) {
 	service, depRepo, diagRepo, projRepo := setupDeploymentTestServices(t)
 	ctx := context.Background()
@@ -190,7 +264,7 @@ func TestDeploymentService_Destroy_StateTransition(t *testing.T) {
 	err := projRepo.Create(ctx, project)
 	assert.NoError(t, err)
 
-	diagram := &domain.Diagram{Name: "Destroy Diag", ProjectID: project.ID, Status: domain.DiagramStatusDraft}
+	diagram := &domain.Diagram{Name: "Destroy Diag", ProjectID: project.ID, Status: domain.DiagramStatusDeployed}
 	err = diagRepo.Create(ctx, diagram)
 	assert.NoError(t, err)
 
@@ -204,15 +278,99 @@ func TestDeploymentService_Destroy_StateTransition(t *testing.T) {
 	assert.NoError(t, err)
 	assert.Equal(t, domain.DeploymentStatusDestroying, destroyed.Status)
 
-	// Test Destroy from RUNNING state
-	depRunning := domain.NewDeployment(diagram.ID, 1)
-	depRunning.Status = domain.DeploymentStatusRunning
-	err = depRepo.Create(ctx, depRunning)
+	diagram.Status = domain.DiagramStatusDraft
+	err = diagRepo.Update(ctx, diagram, project.ID)
 	assert.NoError(t, err)
 
-	destroyedRunning, err := service.Destroy(ctx, depRunning.ID, project.ID, diagram.ID, testUserID)
+	depDraft := domain.NewDeployment(diagram.ID, 1)
+	depDraft.Status = domain.DeploymentStatusSuccess
+	err = depRepo.Create(ctx, depDraft)
 	assert.NoError(t, err)
-	assert.Equal(t, domain.DeploymentStatusDestroying, destroyedRunning.Status)
+
+	notDestroyed, err := service.Destroy(ctx, depDraft.ID, project.ID, diagram.ID, testUserID)
+	assert.Nil(t, notDestroyed)
+	assert.ErrorIs(t, err, domain.ErrInvalidStatusTransition)
+}
+
+func TestDeploymentService_DiagramLifecycle(t *testing.T) {
+	db := setupTestDB(t)
+	depRepo := repository.NewGormDeploymentRepo(db)
+	diagRepo := repository.NewGormDiagramRepo(db)
+	projRepo := repository.NewGormProjectRepo(db)
+	projectService := services.NewProjectService(projRepo)
+	diagramService := services.NewDiagramService(diagRepo, projectService, nil, nil)
+	deployer := &lifecycleTestDeployer{
+		status:        domain.DeploymentStatusRunning,
+		deployCalled:  make(chan struct{}, 1),
+		destroyCalled: make(chan struct{}, 1),
+	}
+	targetReader := &lifecycleTestTargetReader{
+		target: &domain.Target{ID: 7, Provider: domain.ProviderAWS},
+	}
+	service := services.NewDeploymentService(
+		depRepo,
+		&lifecycleTestDeployerFactory{deployer: deployer},
+		diagramService,
+		targetReader,
+		slog.Default(),
+	)
+
+	ctx := context.Background()
+	userID := "lifecycle-user"
+	project := &domain.Project{Name: "Lifecycle project", UserID: userID}
+	require.NoError(t, projRepo.Create(ctx, project))
+	diagram := &domain.Diagram{
+		Name:      "Lifecycle diagram",
+		ProjectID: project.ID,
+		Status:    domain.DiagramStatusValidated,
+	}
+	require.NoError(t, diagRepo.Create(ctx, diagram))
+
+	deployment, err := service.Deploy(ctx, diagram.ID, targetReader.target.ID, project.ID, userID)
+	require.NoError(t, err)
+
+	storedDiagram, err := diagramService.GetByID(ctx, diagram.ID, project.ID, userID)
+	require.NoError(t, err)
+	assert.Equal(t, domain.DiagramStatusDeploying, storedDiagram.Status)
+
+	select {
+	case <-deployer.deployCalled:
+	case <-time.After(time.Second):
+		t.Fatal("deployment process did not start")
+	}
+
+	require.Eventually(t, func() bool {
+		storedDeployment, getErr := depRepo.GetByID(ctx, deployment.ID)
+		return getErr == nil && storedDeployment.ProviderID == "stack-123"
+	}, time.Second, 10*time.Millisecond)
+
+	deployer.status = domain.DeploymentStatusSuccess
+	synced, err := service.SyncStatus(ctx, deployment.ID, project.ID, diagram.ID, userID)
+	require.NoError(t, err)
+	assert.Equal(t, domain.DeploymentStatusSuccess, synced.Status)
+
+	storedDiagram, err = diagramService.GetByID(ctx, diagram.ID, project.ID, userID)
+	require.NoError(t, err)
+	assert.Equal(t, domain.DiagramStatusDeployed, storedDiagram.Status)
+
+	destroying, err := service.Destroy(ctx, deployment.ID, project.ID, diagram.ID, userID)
+	require.NoError(t, err)
+	assert.Equal(t, domain.DeploymentStatusDestroying, destroying.Status)
+
+	select {
+	case <-deployer.destroyCalled:
+	case <-time.After(time.Second):
+		t.Fatal("destroy process did not start")
+	}
+
+	deployer.status = domain.DeploymentStatusDestroyed
+	synced, err = service.SyncStatus(ctx, deployment.ID, project.ID, diagram.ID, userID)
+	require.NoError(t, err)
+	assert.Equal(t, domain.DeploymentStatusDestroyed, synced.Status)
+
+	storedDiagram, err = diagramService.GetByID(ctx, diagram.ID, project.ID, userID)
+	require.NoError(t, err)
+	assert.Equal(t, domain.DiagramStatusDraft, storedDiagram.Status)
 }
 
 func TestDeploymentService_SyncStatus_EmptyProviderID(t *testing.T) {
@@ -239,4 +397,3 @@ func TestDeploymentService_SyncStatus_EmptyProviderID(t *testing.T) {
 	assert.NoError(t, err)
 	assert.Equal(t, domain.DeploymentStatusPending, synced.Status)
 }
-

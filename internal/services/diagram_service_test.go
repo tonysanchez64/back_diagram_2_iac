@@ -35,7 +35,7 @@ func TestDiagramService_CreateDiagram(t *testing.T) {
 		ProjectID: project.ID,
 		Data: domain.DiagramData{
 			Nodes: []domain.Node{
-				{ID: "node-1", Type: "aws_s3_bucket", Position: domain.Position{X: 10, Y: 20}},
+				{ID: "node-1", Type: domain.ResourceTypeAWSVPC, Position: domain.Position{X: 10, Y: 20}},
 			},
 			Edges: []domain.Edge{
 				{SourceID: "node-1", TargetID: "node-2"},
@@ -303,30 +303,24 @@ func TestDiagramService_CreateDiagram_SpecialPayloads(t *testing.T) {
 		Data: domain.DiagramData{
 			Nodes: []domain.Node{
 				{
-					ID:       "ec2-1",
-					Type:     "aws_instance",
+					ID:       "vpc-1",
+					Type:     domain.ResourceTypeAWSVPC,
 					Position: domain.Position{X: 100.5, Y: 200.75},
 					Properties: map[domain.PropertyKey]interface{}{
-						"instance_type": "t3.medium",
-						"tags": map[string]interface{}{
-							"Environment": "Production",
-							"CreatedBy":   "Diagram2IaC",
-						},
-						"vpc_security_group_ids": []interface{}{"sg-12345", "sg-67890"},
+						domain.PropKeyCIDRBlock: "10.0.0.0/16",
 					},
 				},
 				{
-					ID:       "s3-1",
-					Type:     "aws_s3_bucket",
+					ID:       "subnet-1",
+					Type:     domain.ResourceTypeAWSSubnet,
 					Position: domain.Position{X: 400, Y: 150},
 					Properties: map[domain.PropertyKey]interface{}{
-						"bucket_name": "production-assets-bucket",
-						"versioning":  true,
+						domain.PropKeyCIDRBlock: "10.0.1.0/24",
 					},
 				},
 			},
 			Edges: []domain.Edge{
-				{SourceID: "ec2-1", TargetID: "s3-1"},
+				{SourceID: "subnet-1", TargetID: "vpc-1"},
 			},
 		},
 	}
@@ -392,13 +386,13 @@ func TestDiagramService_SaveDiagramData(t *testing.T) {
 	newData := &domain.DiagramData{
 		Nodes: []domain.Node{
 			{
-				ID:   "n1",
-				Type: "aws_vpc",
+				ID:       "n1",
+				Type:     "aws_vpc",
 				Position: domain.Position{X: 10, Y: 20},
 			},
 			{
-				ID:   "n2",
-				Type: "aws_subnet",
+				ID:       "n2",
+				Type:     "aws_subnet",
 				Position: domain.Position{X: 30, Y: 40},
 			},
 		},
@@ -541,4 +535,36 @@ func TestDiagramService_StatusLocking_ValidatingAndDeploying(t *testing.T) {
 	// Attempt to delete diagram while VALIDATING should fail
 	err = service.Delete(ctx, diagram.ID, project.ID, testUserID)
 	assert.ErrorIs(t, err, domain.ErrInvalidStatusTransition)
+}
+
+func TestDiagramService_TransitionStatus(t *testing.T) {
+	db := setupTestDB(t)
+	repo := repository.NewGormDiagramRepo(db)
+	projectRepo := repository.NewGormProjectRepo(db)
+	projectService := services.NewProjectService(projectRepo)
+	service := services.NewDiagramService(repo, projectService, nil, nil)
+	ctx := context.Background()
+	userID := "diagram-lifecycle-user"
+
+	project := &domain.Project{Name: "Lifecycle project", UserID: userID}
+	assert.NoError(t, projectRepo.Create(ctx, project))
+
+	diagram := &domain.Diagram{
+		Name:      "Lifecycle diagram",
+		ProjectID: project.ID,
+		Status:    domain.DiagramStatusValidated,
+	}
+	assert.NoError(t, repo.Create(ctx, diagram))
+
+	deploying, err := service.TransitionStatus(ctx, diagram.ID, project.ID, userID, domain.DiagramStatusDeploying)
+	assert.NoError(t, err)
+	assert.Equal(t, domain.DiagramStatusDeploying, deploying.Status)
+
+	deployed, err := service.TransitionStatus(ctx, diagram.ID, project.ID, userID, domain.DiagramStatusDeployed)
+	assert.NoError(t, err)
+	assert.Equal(t, domain.DiagramStatusDeployed, deployed.Status)
+
+	stored, err := repo.GetByID(ctx, diagram.ID, project.ID)
+	assert.NoError(t, err)
+	assert.Equal(t, domain.DiagramStatusDeployed, stored.Status)
 }

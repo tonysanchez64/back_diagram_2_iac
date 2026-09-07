@@ -99,6 +99,7 @@ func (h *DiagramHandler) Create(c *gin.Context) {
 // @Success 200 {object} dto.DiagramResponse
 // @Failure 400 {object} map[string]string
 // @Failure 404 {object} map[string]string
+// @Failure 409 {object} map[string]string
 // @Failure 500 {object} map[string]string
 // @Router /projects/{project_id}/diagrams/{diagram_id} [get]
 func (h *DiagramHandler) GetByID(c *gin.Context) {
@@ -171,6 +172,11 @@ func (h *DiagramHandler) UpdateMetadata(c *gin.Context) {
 			c.JSON(http.StatusNotFound, gin.H{"error": "Diagram not found"})
 			return
 		}
+		if errors.Is(err, domain.ErrInvalidStatusTransition) {
+			h.logger.Warn("Diagram state conflicts with metadata update", slog.Uint64("diagram_id", uint64(diagramID)), slog.Uint64("project_id", uint64(projectID)), slog.String("error", err.Error()))
+			c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
+			return
+		}
 		h.logger.Error("Failed to update diagram metadata", slog.Uint64("diagram_id", uint64(diagramID)), slog.Uint64("project_id", uint64(projectID)), slog.String("error", err.Error()))
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "An unexpected error occurred"})
 		return
@@ -190,6 +196,7 @@ func (h *DiagramHandler) UpdateMetadata(c *gin.Context) {
 // @Success 204 "No Content"
 // @Failure 400 {object} map[string]string
 // @Failure 404 {object} map[string]string
+// @Failure 409 {object} map[string]string
 // @Failure 500 {object} map[string]string
 // @Router /projects/{project_id}/diagrams/{diagram_id} [delete]
 func (h *DiagramHandler) Delete(c *gin.Context) {
@@ -210,6 +217,11 @@ func (h *DiagramHandler) Delete(c *gin.Context) {
 		if errors.Is(err, domain.ErrNotFound) || errors.Is(err, domain.ErrAccessDenied) {
 			h.logger.Warn("Diagram not found or access denied for deletion", slog.Uint64("diagram_id", uint64(diagramID)), slog.Uint64("project_id", uint64(projectID)), slog.String("error", err.Error()))
 			c.JSON(http.StatusNotFound, gin.H{"error": "Diagram not found"})
+			return
+		}
+		if errors.Is(err, domain.ErrInvalidStatusTransition) {
+			h.logger.Warn("Diagram state conflicts with deletion", slog.Uint64("diagram_id", uint64(diagramID)), slog.Uint64("project_id", uint64(projectID)), slog.String("error", err.Error()))
+			c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
 			return
 		}
 		h.logger.Error("Failed to delete diagram", slog.Uint64("diagram_id", uint64(diagramID)), slog.Uint64("project_id", uint64(projectID)), slog.String("error", err.Error()))
@@ -282,6 +294,7 @@ func (h *DiagramHandler) ListByProjectID(c *gin.Context) {
 // @Success 200 {object} dto.DiagramResponse
 // @Failure 400 {object} map[string]string
 // @Failure 404 {object} map[string]string
+// @Failure 409 {object} map[string]string
 // @Failure 500 {object} map[string]string
 // @Router /projects/{project_id}/diagrams/{diagram_id}/data [put]
 func (h *DiagramHandler) SaveData(c *gin.Context) {
@@ -315,6 +328,11 @@ func (h *DiagramHandler) SaveData(c *gin.Context) {
 			c.JSON(http.StatusNotFound, gin.H{"error": "Diagram not found"})
 			return
 		}
+		if errors.Is(err, domain.ErrInvalidStatusTransition) {
+			h.logger.Warn("Diagram state conflicts with save", slog.Uint64("diagram_id", uint64(diagramID)), slog.Uint64("project_id", uint64(projectID)), slog.String("error", err.Error()))
+			c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
+			return
+		}
 		h.logger.Error("Failed to save diagram data", slog.Uint64("diagram_id", uint64(diagramID)), slog.Uint64("project_id", uint64(projectID)), slog.String("error", err.Error()))
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "An unexpected error occurred"})
 		return
@@ -337,6 +355,7 @@ func (h *DiagramHandler) SaveData(c *gin.Context) {
 // @Success 200 {object} dto.ValidationResultRequest
 // @Failure 400 {object} map[string]string
 // @Failure 404 {object} map[string]string
+// @Failure 409 {object} map[string]string
 // @Failure 500 {object} map[string]string
 // @Router /projects/{project_id}/diagrams/{diagram_id}/validate [put]
 func (h *DiagramHandler) ValidateData(c *gin.Context) {
@@ -368,6 +387,11 @@ func (h *DiagramHandler) ValidateData(c *gin.Context) {
 		if errors.Is(err, domain.ErrNotFound) || errors.Is(err, domain.ErrAccessDenied) {
 			h.logger.Warn("Diagram not found or access denied for validating data", slog.Uint64("diagram_id", uint64(diagramID)), slog.Uint64("project_id", uint64(projectID)), slog.String("error", err.Error()))
 			c.JSON(http.StatusNotFound, gin.H{"error": "Diagram not found"})
+			return
+		}
+		if errors.Is(err, domain.ErrInvalidStatusTransition) {
+			h.logger.Warn("Diagram state conflicts with validation", slog.Uint64("diagram_id", uint64(diagramID)), slog.Uint64("project_id", uint64(projectID)), slog.String("error", err.Error()))
+			c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
 			return
 		}
 		h.logger.Error("Failed to validate diagram data", slog.Uint64("diagram_id", uint64(diagramID)), slog.Uint64("project_id", uint64(projectID)), slog.String("error", err.Error()))

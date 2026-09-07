@@ -4,24 +4,24 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"io"
-	"log/slog"
-	"net/http"
-	"net/http/httptest"
-	"testing"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
+	"github.com/tonysanchez64/diagram2iac/internal/crypto"
 	"github.com/tonysanchez64/diagram2iac/internal/database/models"
 	"github.com/tonysanchez64/diagram2iac/internal/domain"
 	"github.com/tonysanchez64/diagram2iac/internal/dto"
 	"github.com/tonysanchez64/diagram2iac/internal/engine/validator"
 	"github.com/tonysanchez64/diagram2iac/internal/engine/validator/provider/static"
 	"github.com/tonysanchez64/diagram2iac/internal/handlers"
-	"github.com/tonysanchez64/diagram2iac/internal/crypto"
 	"github.com/tonysanchez64/diagram2iac/internal/repository"
 	"github.com/tonysanchez64/diagram2iac/internal/services"
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"testing"
 )
 
 func setupTestRouter(t *testing.T) (*gin.Engine, *gorm.DB, *domain.Project, *domain.Diagram) {
@@ -82,16 +82,16 @@ func TestValidateDiagramData_Success_ValidDiagram(t *testing.T) {
 	validPayload := dto.DiagramDataRequest{
 		Nodes: []dto.NodeDTO{
 			{
-				ID:   "vpc-1",
-				Type: "aws_vpc",
+				ID:       "vpc-1",
+				Type:     "aws_vpc",
 				Position: dto.PositionDTO{X: 10, Y: 20},
 				Properties: map[string]interface{}{
 					"cidr_block": "10.0.0.0/16",
 				},
 			},
 			{
-				ID:   "subnet-1",
-				Type: "aws_subnet",
+				ID:       "subnet-1",
+				Type:     "aws_subnet",
 				Position: dto.PositionDTO{X: 30, Y: 40},
 				Properties: map[string]interface{}{
 					"cidr_block": "10.0.1.0/24",
@@ -125,6 +125,34 @@ func TestValidateDiagramData_Success_ValidDiagram(t *testing.T) {
 	err = db.First(&updatedDiagram, diagram.ID).Error
 	assert.NoError(t, err)
 	assert.Equal(t, domain.DiagramStatusValidated, updatedDiagram.Status)
+}
+
+func TestValidateDiagramData_AcceptsZeroCoordinates(t *testing.T) {
+	router, _, _, _ := setupTestRouter(t)
+
+	payload := dto.DiagramDataRequest{
+		Nodes: []dto.NodeDTO{
+			{
+				ID:       "vpc-at-origin",
+				Type:     domain.ResourceTypeAWSVPC,
+				Position: dto.PositionDTO{X: 0, Y: 0},
+				Properties: map[string]interface{}{
+					"cidr_block": "10.0.0.0/16",
+				},
+			},
+		},
+		Edges: []dto.EdgeDTO{},
+	}
+	bodyBytes, err := json.Marshal(payload)
+	assert.NoError(t, err)
+
+	req, _ := http.NewRequest("PUT", "/api/v1/projects/1/diagrams/1/validate", bytes.NewBuffer(bodyBytes))
+	req.Header.Set("Content-Type", "application/json")
+	resp := httptest.NewRecorder()
+
+	router.ServeHTTP(resp, req)
+
+	assert.Equal(t, http.StatusOK, resp.Code)
 }
 
 func TestValidateDiagramData_Success_InvalidDiagram(t *testing.T) {

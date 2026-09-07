@@ -28,6 +28,7 @@ type TargetResponse struct {
 	UpdatedAt time.Time       `json:"updatedAt"`
 	Name      string          `json:"name"`
 	Provider  domain.Provider `json:"provider"`
+	Region    string          `json:"region,omitempty"`
 }
 
 func ToTargetResponse(t *domain.Target) TargetResponse {
@@ -41,6 +42,18 @@ func ToTargetResponse(t *domain.Target) TargetResponse {
 		UpdatedAt: t.UpdatedAt,
 		Name:      t.Name,
 		Provider:  t.Provider,
+		Region:    targetRegion(t),
+	}
+}
+
+func targetRegion(t *domain.Target) string {
+	switch credentials := t.Credentials.(type) {
+	case domain.AwsAccessKeyCredentials:
+		return credentials.Region
+	case *domain.AwsAccessKeyCredentials:
+		return credentials.Region
+	default:
+		return ""
 	}
 }
 

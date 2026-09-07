@@ -86,6 +86,7 @@ func TestTargetHandler_CreateAndGet(t *testing.T) {
 	assert.NoError(t, err)
 	assert.Equal(t, "Staging AWS", createdResp.Name)
 	assert.Equal(t, "aws", string(createdResp.Provider))
+	assert.Equal(t, "us-west-2", createdResp.Region)
 
 	// Get
 	reqGet, _ := http.NewRequest("GET", "/api/v1/targets/1", nil)
@@ -133,6 +134,7 @@ func TestTargetHandler_CreateAndGet(t *testing.T) {
 	err = json.Unmarshal(respRotate.Body.Bytes(), &rotateResp)
 	assert.NoError(t, err)
 	assert.Equal(t, "Production AWS Renamed", rotateResp.Name)
+	assert.Equal(t, "eu-central-1", rotateResp.Region)
 }
 
 func TestTargetHandler_Unauthorized(t *testing.T) {

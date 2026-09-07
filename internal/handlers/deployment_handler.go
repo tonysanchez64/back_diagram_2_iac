@@ -60,6 +60,7 @@ func (h *DeploymentHandler) getUserID(c *gin.Context) (string, bool) {
 // @Success 201 {object} dto.DeploymentResponse
 // @Failure 400 {object} map[string]string
 // @Failure 404 {object} map[string]string
+// @Failure 409 {object} map[string]string
 // @Failure 500 {object} map[string]string
 // @Router /projects/{project_id}/diagrams/{diagram_id}/deployments [post]
 func (h *DeploymentHandler) Deploy(c *gin.Context) {
@@ -92,6 +93,15 @@ func (h *DeploymentHandler) Deploy(c *gin.Context) {
 				slog.String("error", err.Error()),
 			)
 			c.JSON(http.StatusNotFound, gin.H{"error": "Resource not found"})
+			return
+		}
+		if errors.Is(err, domain.ErrInvalidStatusTransition) {
+			h.logger.Warn("Diagram is not ready for deployment",
+				slog.Uint64("project_id", uint64(projectID)),
+				slog.Uint64("diagram_id", uint64(diagramID)),
+				slog.String("error", err.Error()),
+			)
+			c.JSON(http.StatusConflict, gin.H{"error": "Diagram must be validated before deployment"})
 			return
 		}
 		h.logger.Error("Failed to trigger deployment",
@@ -208,6 +218,7 @@ func (h *DeploymentHandler) ListByDiagramID(c *gin.Context) {
 // @Success 200 {object} dto.DeploymentResponse
 // @Failure 400 {object} map[string]string
 // @Failure 404 {object} map[string]string
+// @Failure 409 {object} map[string]string
 // @Failure 500 {object} map[string]string
 // @Router /projects/{project_id}/diagrams/{diagram_id}/deployments/{deployment_id}/status [get]
 func (h *DeploymentHandler) SyncStatus(c *gin.Context) {
@@ -257,6 +268,7 @@ func (h *DeploymentHandler) SyncStatus(c *gin.Context) {
 // @Success 200 {object} map[string]string
 // @Failure 400 {object} map[string]string
 // @Failure 404 {object} map[string]string
+// @Failure 409 {object} map[string]string
 // @Failure 500 {object} map[string]string
 // @Router /projects/{project_id}/diagrams/{diagram_id}/deployments/{deployment_id}/cancel [post]
 func (h *DeploymentHandler) Cancel(c *gin.Context) {
@@ -282,12 +294,12 @@ func (h *DeploymentHandler) Cancel(c *gin.Context) {
 			c.JSON(http.StatusNotFound, gin.H{"error": "Deployment not found"})
 			return
 		}
-		if errors.Is(err, domain.ErrInvalidData) {
+		if errors.Is(err, domain.ErrInvalidStatusTransition) {
 			h.logger.Warn("Invalid deployment state for cancellation",
 				slog.Uint64("deployment_id", uint64(deploymentID)),
 				slog.String("error", err.Error()),
 			)
-			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
 			return
 		}
 		h.logger.Error("Failed to cancel deployment",
@@ -345,12 +357,20 @@ func (h *DeploymentHandler) Destroy(c *gin.Context) {
 			c.JSON(http.StatusNotFound, gin.H{"error": "Deployment not found"})
 			return
 		}
-		if errors.Is(err, domain.ErrInvalidData) || errors.Is(err, domain.ErrInvalidStatusTransition) {
+		if errors.Is(err, domain.ErrInvalidData) {
 			h.logger.Warn("Invalid deployment state for destroy",
 				slog.Uint64("deployment_id", uint64(deploymentID)),
 				slog.String("error", err.Error()),
 			)
 			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			return
+		}
+		if errors.Is(err, domain.ErrInvalidStatusTransition) {
+			h.logger.Warn("Deployment state conflicts with destroy request",
+				slog.Uint64("deployment_id", uint64(deploymentID)),
+				slog.String("error", err.Error()),
+			)
+			c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
 			return
 		}
 		h.logger.Error("Failed to destroy deployment",

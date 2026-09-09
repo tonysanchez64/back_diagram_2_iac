@@ -33,7 +33,7 @@ func ParseCredentialsFromBytes(data []byte) (Credentials, error) {
             return nil, fmt.Errorf("invalid aws_access_key schema: %w", err)
         }
         awsCreds.AuthType = AuthTypeAWSAccessKey 
-        return awsCreds, nil
+        return &awsCreds, nil
     default:
         return nil, fmt.Errorf("unknown auth_type '%s'", header.AuthType)
     }

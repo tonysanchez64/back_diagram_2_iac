@@ -225,6 +225,36 @@ func TestCfnDeployer_Deploy_InvalidCredentials(t *testing.T) {
 	assert.True(t, errors.Is(err, domain.ErrInvalidCredentials))
 }
 
+func TestDefaultClientFactory_SupportedCredentialTypes(t *testing.T) {
+	ctx := context.Background()
+
+	// 1. Pointer credentials
+	targetPtr := &domain.Target{
+		Provider: domain.ProviderAWS,
+		Credentials: &domain.AwsAccessKeyCredentials{
+			AccessKey: "AKIAIOSFODNN7EXAMPLE",
+			SecretKey: "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
+			Region:    "us-east-1",
+		},
+	}
+	client, err := defaultClientFactory(ctx, targetPtr)
+	assert.NoError(t, err)
+	assert.NotNil(t, client)
+
+	// 2. Value credentials
+	targetVal := &domain.Target{
+		Provider: domain.ProviderAWS,
+		Credentials: domain.AwsAccessKeyCredentials{
+			AccessKey: "AKIAIOSFODNN7EXAMPLE",
+			SecretKey: "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
+			Region:    "eu-west-1",
+		},
+	}
+	clientVal, err := defaultClientFactory(ctx, targetVal)
+	assert.NoError(t, err)
+	assert.NotNil(t, clientVal)
+}
+
 func TestCfnDeployer_Deploy_TranslateError(t *testing.T) {
 	deployer := NewCfnDeployerWithClientFactory(func(ctx context.Context, target *domain.Target) (CloudFormationClient, error) {
 		return &mockCfnClient{}, nil
@@ -560,6 +590,7 @@ func TestMapCfnStatusToDomain(t *testing.T) {
 		{types.StackStatusUpdateInProgress, domain.DeploymentStatusRunning},
 		{types.StackStatusReviewInProgress, domain.DeploymentStatusRunning},
 		{types.StackStatusImportInProgress, domain.DeploymentStatusRunning},
+		{types.StackStatusUpdateCompleteCleanupInProgress, domain.DeploymentStatusRunning},
 		{types.StackStatusCreateComplete, domain.DeploymentStatusSuccess},
 		{types.StackStatusUpdateComplete, domain.DeploymentStatusSuccess},
 		{types.StackStatusImportComplete, domain.DeploymentStatusSuccess},
@@ -572,6 +603,7 @@ func TestMapCfnStatusToDomain(t *testing.T) {
 		{types.StackStatusRollbackInProgress, domain.DeploymentStatusRunning},
 		{types.StackStatusUpdateRollbackInProgress, domain.DeploymentStatusRunning},
 		{types.StackStatusImportRollbackInProgress, domain.DeploymentStatusRunning},
+		{types.StackStatusUpdateRollbackCompleteCleanupInProgress, domain.DeploymentStatusRunning},
 		{types.StackStatusRollbackComplete, domain.DeploymentStatusFailed},
 		{types.StackStatusUpdateRollbackComplete, domain.DeploymentStatusFailed},
 		{types.StackStatusUpdateRollbackFailed, domain.DeploymentStatusFailed},

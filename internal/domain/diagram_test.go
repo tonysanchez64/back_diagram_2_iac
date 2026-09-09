@@ -106,3 +106,34 @@ func cloneDiagramData(data DiagramData) DiagramData {
 	edges := append([]Edge(nil), data.Edges...)
 	return DiagramData{Nodes: nodes, Edges: edges}
 }
+
+func TestDiagramStatusTransitions(t *testing.T) {
+	tests := []struct {
+		from  DiagramStatus
+		to    DiagramStatus
+		valid bool
+	}{
+		{from: DiagramStatusFailed, to: DiagramStatusValidating, valid: true},
+		{from: DiagramStatusFailed, to: DiagramStatusDraft, valid: true},
+		{from: DiagramStatusFailed, to: DiagramStatusDeploying, valid: true},
+		{from: DiagramStatusDraft, to: DiagramStatusValidating, valid: true},
+		{from: DiagramStatusValidating, to: DiagramStatusValidated, valid: true},
+		{from: DiagramStatusValidating, to: DiagramStatusFailed, valid: true},
+		{from: DiagramStatusValidated, to: DiagramStatusDeploying, valid: true},
+		{from: DiagramStatusValidated, to: DiagramStatusValidating, valid: true},
+		{from: DiagramStatusDeployed, to: DiagramStatusValidating, valid: true},
+		{from: DiagramStatusDeployed, to: DiagramStatusDraft, valid: true},
+		{from: DiagramStatusDraft, to: DiagramStatusDeployed, valid: false},
+	}
+
+	for _, tc := range tests {
+		diagram := &Diagram{Status: tc.from}
+		err := diagram.TransitionTo(tc.to)
+		if tc.valid && err != nil {
+			t.Errorf("expected valid transition from %s to %s, got error: %v", tc.from, tc.to, err)
+		}
+		if !tc.valid && err == nil {
+			t.Errorf("expected invalid transition from %s to %s, got nil error", tc.from, tc.to)
+		}
+	}
+}

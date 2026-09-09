@@ -16,10 +16,10 @@ const (
 var validTransitions = map[DiagramStatus][]DiagramStatus{
 	DiagramStatusDraft:      {DiagramStatusValidating},
 	DiagramStatusValidating: {DiagramStatusValidated, DiagramStatusFailed},
-	DiagramStatusValidated:  {DiagramStatusDeploying, DiagramStatusDraft},
+	DiagramStatusValidated:  {DiagramStatusDeploying, DiagramStatusDraft, DiagramStatusValidating},
 	DiagramStatusDeploying:  {DiagramStatusDeployed, DiagramStatusFailed},
-	DiagramStatusFailed:     {DiagramStatusDraft, DiagramStatusDeploying},
-	DiagramStatusDeployed:   {DiagramStatusDraft},
+	DiagramStatusFailed:     {DiagramStatusDraft, DiagramStatusDeploying, DiagramStatusValidating},
+	DiagramStatusDeployed:   {DiagramStatusDraft, DiagramStatusValidating},
 }
 
 func IsValidTransition(current, next DiagramStatus) bool {

@@ -32,6 +32,11 @@ func setupTestDB(t *testing.T) *gorm.DB {
 	})
 	assert.NoError(t, err)
 
+	sqlDB, err := db.DB()
+	if err == nil {
+		sqlDB.SetMaxOpenConns(1)
+	}
+
 	err = db.AutoMigrate(&models.UserModel{}, &models.ProjectModel{}, &models.DiagramModel{}, &models.TargetModel{}, &models.DeploymentModel{})
 	assert.NoError(t, err)
 

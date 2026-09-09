@@ -280,25 +280,25 @@ func (s *DeploymentService) executeDeploymentProcess(ctx context.Context, deploy
 
 	diagram, err := s.diagramLifecycle.GetByID(ctx, dep.DiagramID, projectID, userID)
 	if err != nil {
-		s.failDeployment(ctx, deploymentID, dep.DiagramID, projectID, userID, "Error getting diagram", true)
+		s.failDeployment(ctx, deploymentID, dep.DiagramID, projectID, userID, fmt.Sprintf("Error getting diagram: %v", err), true)
 		return
 	}
 
 	target, err := s.targetReader.GetByID(ctx, dep.TargetID, userID)
 	if err != nil {
-		s.failDeployment(ctx, deploymentID, dep.DiagramID, projectID, userID, "Target configuration not found", true)
+		s.failDeployment(ctx, deploymentID, dep.DiagramID, projectID, userID, fmt.Sprintf("Target configuration error: %v", err), true)
 		return
 	}
 
 	deployer, err := s.deployerFactory.GetDeployer(target.Provider)
 	if err != nil {
-		s.failDeployment(ctx, deploymentID, dep.DiagramID, projectID, userID, "Infrastructure provider is not supported", true)
+		s.failDeployment(ctx, deploymentID, dep.DiagramID, projectID, userID, fmt.Sprintf("Infrastructure provider is not supported: %v", err), true)
 		return
 	}
 
 	providerID, providerOperationID, err := deployer.Deploy(ctx, diagram, target)
 	if err != nil {
-		s.failDeployment(ctx, deploymentID, dep.DiagramID, projectID, userID, "Error deploying infrastructure", true)
+		s.failDeployment(ctx, deploymentID, dep.DiagramID, projectID, userID, fmt.Sprintf("Error deploying infrastructure: %v", err), true)
 		return
 	}
 
@@ -322,25 +322,25 @@ func (s *DeploymentService) executeDeploymentProcess(ctx context.Context, deploy
 func (s *DeploymentService) executeDestroyProcess(ctx context.Context, dep *domain.Deployment, projectID uint, userID string) {
 	diagram, err := s.diagramLifecycle.GetByID(ctx, dep.DiagramID, projectID, userID)
 	if err != nil {
-		s.failDeployment(ctx, dep.ID, dep.DiagramID, projectID, userID, "Error getting diagram", false)
+		s.failDeployment(ctx, dep.ID, dep.DiagramID, projectID, userID, fmt.Sprintf("Error getting diagram: %v", err), false)
 		return
 	}
 
 	target, err := s.targetReader.GetByID(ctx, dep.TargetID, userID)
 	if err != nil {
-		s.failDeployment(ctx, dep.ID, dep.DiagramID, projectID, userID, "Error getting target", false)
+		s.failDeployment(ctx, dep.ID, dep.DiagramID, projectID, userID, fmt.Sprintf("Error getting target: %v", err), false)
 		return
 	}
 
 	deployer, err := s.deployerFactory.GetDeployer(target.Provider)
 	if err != nil {
-		s.failDeployment(ctx, dep.ID, dep.DiagramID, projectID, userID, "Infrastructure provider is not supported", false)
+		s.failDeployment(ctx, dep.ID, dep.DiagramID, projectID, userID, fmt.Sprintf("Infrastructure provider is not supported: %v", err), false)
 		return
 	}
 
 	err = deployer.Destroy(ctx, dep.ProviderID, diagram, target)
 	if err != nil {
-		s.failDeployment(ctx, dep.ID, dep.DiagramID, projectID, userID, "Error destroying infrastructure", false)
+		s.failDeployment(ctx, dep.ID, dep.DiagramID, projectID, userID, fmt.Sprintf("Error destroying infrastructure: %v", err), false)
 		return
 	}
 }

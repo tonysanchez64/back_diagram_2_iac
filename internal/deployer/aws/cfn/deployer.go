@@ -50,19 +50,32 @@ func NewCfnDeployerWithClientFactory(factory ClientFactory) *CfnDeployer {
 }
 
 func defaultClientFactory(ctx context.Context, target *domain.Target) (CloudFormationClient, error) {
+	var region, accessKey, secretKey string
+
 	switch creds := target.Credentials.(type) {
 	case *domain.AwsAccessKeyCredentials:
-		cfg, err := config.LoadDefaultConfig(ctx,
-			config.WithRegion(creds.Region),
-			config.WithCredentialsProvider(credentials.NewStaticCredentialsProvider(creds.AccessKey, creds.SecretKey, "")),
-		)
-		if err != nil {
-			return nil, err
+		if creds == nil {
+			return nil, domain.ErrInvalidCredentials
 		}
-		return cloudformation.NewFromConfig(cfg), nil
+		region = creds.Region
+		accessKey = creds.AccessKey
+		secretKey = creds.SecretKey
+	case domain.AwsAccessKeyCredentials:
+		region = creds.Region
+		accessKey = creds.AccessKey
+		secretKey = creds.SecretKey
 	default:
 		return nil, domain.ErrInvalidCredentials
 	}
+
+	cfg, err := config.LoadDefaultConfig(ctx,
+		config.WithRegion(region),
+		config.WithCredentialsProvider(credentials.NewStaticCredentialsProvider(accessKey, secretKey, "")),
+	)
+	if err != nil {
+		return nil, err
+	}
+	return cloudformation.NewFromConfig(cfg), nil
 }
 
 func (d *CfnDeployer) getClient(ctx context.Context, target *domain.Target) (CloudFormationClient, error) {
@@ -278,7 +291,8 @@ func mapCfnStatusToDomain(cfnStatus types.StackStatus) domain.DeploymentStatus {
 	case types.StackStatusCreateInProgress,
 		types.StackStatusUpdateInProgress,
 		types.StackStatusReviewInProgress,
-		types.StackStatusImportInProgress:
+		types.StackStatusImportInProgress,
+		types.StackStatusUpdateCompleteCleanupInProgress:
 		return domain.DeploymentStatusRunning
 
 	case types.StackStatusCreateComplete,
@@ -300,7 +314,8 @@ func mapCfnStatusToDomain(cfnStatus types.StackStatus) domain.DeploymentStatus {
 
 	case types.StackStatusRollbackInProgress,
 		types.StackStatusUpdateRollbackInProgress,
-		types.StackStatusImportRollbackInProgress:
+		types.StackStatusImportRollbackInProgress,
+		types.StackStatusUpdateRollbackCompleteCleanupInProgress:
 		return domain.DeploymentStatusRunning
 
 	case types.StackStatusRollbackComplete,

@@ -25,7 +25,7 @@ const (
 func setupTestDB(t *testing.T) *gorm.DB {
 	b := make([]byte, 8)
 	_, _ = rand.Read(b)
-	dsn := fmt.Sprintf("file:%s?mode=memory&cache=shared", hex.EncodeToString(b))
+	dsn := fmt.Sprintf("file:%s?mode=memory&cache=shared&_busy_timeout=5000", hex.EncodeToString(b))
 
 	db, err := gorm.Open(sqlite.Open(dsn), &gorm.Config{
 		Logger: logger.Default.LogMode(logger.Info),

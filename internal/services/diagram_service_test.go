@@ -337,11 +337,11 @@ func TestDiagramService_CreateDiagram_SpecialPayloads(t *testing.T) {
 	assert.NoError(t, err)
 	assert.Len(t, dbDiagram.Data.Nodes, 2)
 
-	// Check properties of first node (EC2)
-	ec2Node := dbDiagram.Data.Nodes[0]
-	assert.Equal(t, "ec2-1", ec2Node.ID)
-	assert.Equal(t, domain.ResourceType("aws_instance"), ec2Node.Type)
-	assert.Equal(t, "t3.medium", ec2Node.Properties["instance_type"])
+	// Check properties of first node (VPC)
+	vpcNode := dbDiagram.Data.Nodes[0]
+	assert.Equal(t, "vpc-1", vpcNode.ID)
+	assert.Equal(t, domain.ResourceTypeAWSVPC, vpcNode.Type)
+	assert.Equal(t, "10.0.0.0/16", vpcNode.Properties[domain.PropKeyCIDRBlock])
 
 	// Case 2: SQL Injection Attempt in Name
 	sqlInjectDiag := &domain.Diagram{

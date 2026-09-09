@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"sync"
 	"testing"
 	"time"
 
@@ -38,31 +39,129 @@ import (
 )
 
 // mockCfnClient implements cfn.CloudFormationClient for integration tests without real AWS credentials.
-type mockCfnClient struct{}
+type mockCfnClient struct {
+	mu          sync.Mutex
+	stacks      map[string]*types.Stack
+	events      map[string][]types.StackEvent
+	createCalls int
+	updateCalls int
+	deleteCalls int
+}
+
+func newMockCfnClient() *mockCfnClient {
+	return &mockCfnClient{
+		stacks: make(map[string]*types.Stack),
+		events: make(map[string][]types.StackEvent),
+	}
+}
 
 func (m *mockCfnClient) CreateStack(ctx context.Context, params *cloudformation.CreateStackInput, optFns ...func(*cloudformation.Options)) (*cloudformation.CreateStackOutput, error) {
-	stackID := fmt.Sprintf("arn:aws:cloudformation:us-east-1:123456789012:stack/%s/test-uuid", aws.ToString(params.StackName))
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.createCalls++
+
+	stackName := aws.ToString(params.StackName)
+	stackID := fmt.Sprintf("arn:aws:cloudformation:us-east-1:123456789012:stack/%s/test-uuid", stackName)
+	stack := &types.Stack{
+		StackName:   aws.String(stackName),
+		StackId:     aws.String(stackID),
+		StackStatus: types.StackStatusCreateComplete,
+	}
+	m.stacks[stackName] = stack
+	m.stacks[stackID] = stack
+
+	now := time.Now()
+	opID := aws.ToString(params.ClientRequestToken)
+	event := types.StackEvent{
+		ClientRequestToken: aws.String(opID),
+		LogicalResourceId:  aws.String("ResVPC"),
+		ResourceType:       aws.String("AWS::EC2::VPC"),
+		ResourceStatus:     types.ResourceStatusCreateComplete,
+		Timestamp:          &now,
+	}
+	m.events[stackName] = append(m.events[stackName], event)
+	m.events[stackID] = append(m.events[stackID], event)
+
 	return &cloudformation.CreateStackOutput{
 		StackId: aws.String(stackID),
 	}, nil
 }
 
-func (m *mockCfnClient) DescribeStacks(ctx context.Context, params *cloudformation.DescribeStacksInput, optFns ...func(*cloudformation.Options)) (*cloudformation.DescribeStacksOutput, error) {
-	return &cloudformation.DescribeStacksOutput{
-		Stacks: []types.Stack{
-			{
-				StackName:   params.StackName,
-				StackStatus: types.StackStatusCreateComplete,
-			},
-		},
+func (m *mockCfnClient) UpdateStack(ctx context.Context, params *cloudformation.UpdateStackInput, optFns ...func(*cloudformation.Options)) (*cloudformation.UpdateStackOutput, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.updateCalls++
+
+	stackKey := aws.ToString(params.StackName)
+	stack, exists := m.stacks[stackKey]
+	if !exists {
+		stack = &types.Stack{
+			StackName:   params.StackName,
+			StackId:     aws.String(stackKey),
+			StackStatus: types.StackStatusUpdateComplete,
+		}
+		m.stacks[stackKey] = stack
+	} else {
+		stack.StackStatus = types.StackStatusUpdateComplete
+	}
+
+	now := time.Now()
+	opID := aws.ToString(params.ClientRequestToken)
+	event := types.StackEvent{
+		ClientRequestToken: aws.String(opID),
+		LogicalResourceId:  aws.String("ResSubnet"),
+		ResourceType:       aws.String("AWS::EC2::Subnet"),
+		ResourceStatus:     types.ResourceStatusUpdateComplete,
+		Timestamp:          &now,
+	}
+	m.events[stackKey] = append(m.events[stackKey], event)
+	if stack.StackName != nil && aws.ToString(stack.StackName) != stackKey {
+		m.events[aws.ToString(stack.StackName)] = append(m.events[aws.ToString(stack.StackName)], event)
+	}
+
+	return &cloudformation.UpdateStackOutput{
+		StackId: aws.String(stackKey),
 	}, nil
 }
 
+func (m *mockCfnClient) DescribeStacks(ctx context.Context, params *cloudformation.DescribeStacksInput, optFns ...func(*cloudformation.Options)) (*cloudformation.DescribeStacksOutput, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	stackKey := aws.ToString(params.StackName)
+	if stack, exists := m.stacks[stackKey]; exists {
+		return &cloudformation.DescribeStacksOutput{
+			Stacks: []types.Stack{*stack},
+		}, nil
+	}
+
+	return nil, fmt.Errorf("Stack with id %s does not exist", stackKey)
+}
+
 func (m *mockCfnClient) DeleteStack(ctx context.Context, params *cloudformation.DeleteStackInput, optFns ...func(*cloudformation.Options)) (*cloudformation.DeleteStackOutput, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.deleteCalls++
+
+	stackKey := aws.ToString(params.StackName)
+	if stack, exists := m.stacks[stackKey]; exists {
+		stack.StackStatus = types.StackStatusDeleteComplete
+	}
+
 	return &cloudformation.DeleteStackOutput{}, nil
 }
 
 func (m *mockCfnClient) DescribeStackEvents(ctx context.Context, params *cloudformation.DescribeStackEventsInput, optFns ...func(*cloudformation.Options)) (*cloudformation.DescribeStackEventsOutput, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	stackKey := aws.ToString(params.StackName)
+	if events, exists := m.events[stackKey]; exists && len(events) > 0 {
+		return &cloudformation.DescribeStackEventsOutput{
+			StackEvents: events,
+		}, nil
+	}
+
 	now := time.Now()
 	return &cloudformation.DescribeStackEventsOutput{
 		StackEvents: []types.StackEvent{
@@ -80,7 +179,7 @@ func (m *mockCfnClient) CancelUpdateStack(ctx context.Context, params *cloudform
 	return &cloudformation.CancelUpdateStackOutput{}, nil
 }
 
-func setupIntegrationApp(t *testing.T) (*gin.Engine, *rsa.PrivateKey, string, string) {
+func setupIntegrationApp(t *testing.T) (*gin.Engine, *rsa.PrivateKey, string, string, *mockCfnClient) {
 	gin.SetMode(gin.TestMode)
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 
@@ -116,8 +215,9 @@ func setupIntegrationApp(t *testing.T) (*gin.Engine, *rsa.PrivateKey, string, st
 	valEngine := validator.NewValidationEngine(ruleProvider)
 
 	// 5. Deployer Router with Mock CFN Client
+	mockClient := newMockCfnClient()
 	cfnDeployer := cfn.NewCfnDeployerWithClientFactory(func(ctx context.Context, target *domain.Target) (cfn.CloudFormationClient, error) {
-		return &mockCfnClient{}, nil
+		return mockClient, nil
 	})
 	deployerRouter := deployer.NewDeployerRouter(cfnDeployer)
 
@@ -191,7 +291,7 @@ func setupIntegrationApp(t *testing.T) (*gin.Engine, *rsa.PrivateKey, string, st
 		}
 	}
 
-	return r, privKey, issuer, audience
+	return r, privKey, issuer, audience, mockClient
 }
 
 func generateToken(t *testing.T, privKey *rsa.PrivateKey, sub, issuer, audience string) string {
@@ -230,7 +330,7 @@ func doRequest(t *testing.T, router *gin.Engine, method, url, token string, body
 }
 
 func TestE2E_FullUserLifecycle_And_AntiIDOR(t *testing.T) {
-	router, privKey, issuer, audience := setupIntegrationApp(t)
+	router, privKey, issuer, audience, mockClient := setupIntegrationApp(t)
 
 	userAToken := generateToken(t, privKey, "user-alice-100", issuer, audience)
 	userBToken := generateToken(t, privKey, "user-bob-200", issuer, audience)
@@ -446,16 +546,153 @@ func TestE2E_FullUserLifecycle_And_AntiIDOR(t *testing.T) {
 		err := json.Unmarshal(rec.Body.Bytes(), &logs)
 		require.NoError(t, err)
 		assert.NotEmpty(t, logs)
+		assert.Equal(t, 1, mockClient.createCalls)
+		assert.Equal(t, 0, mockClient.updateCalls)
 	})
 
-	// Step 13: Alice destroys the deployed infrastructure
-	t.Run("Alice destroys Deployment", func(t *testing.T) {
+	// Step 13: Alice updates diagram topology (adds second Subnet for UpdateStack)
+	updatedData := dto.DiagramDataRequest{
+		Nodes: []dto.NodeDTO{
+			{
+				ID:   "vpc-node-1",
+				Type: domain.ResourceTypeAWSVPC,
+				Position: dto.PositionDTO{X: 100, Y: 100},
+				Properties: map[string]interface{}{
+					string(domain.PropKeyCIDRBlock): "10.0.0.0/16",
+				},
+			},
+			{
+				ID:   "subnet-node-1",
+				Type: domain.ResourceTypeAWSSubnet,
+				Position: dto.PositionDTO{X: 200, Y: 200},
+				Properties: map[string]interface{}{
+					string(domain.PropKeyCIDRBlock): "10.0.1.0/24",
+				},
+			},
+			{
+				ID:   "subnet-node-2",
+				Type: domain.ResourceTypeAWSSubnet,
+				Position: dto.PositionDTO{X: 250, Y: 250},
+				Properties: map[string]interface{}{
+					string(domain.PropKeyCIDRBlock): "10.0.2.0/24",
+				},
+			},
+			{
+				ID:   "ec2-node-1",
+				Type: domain.ResourceTypeAWSEC2Instance,
+				Position: dto.PositionDTO{X: 300, Y: 300},
+				Properties: map[string]interface{}{
+					string(domain.PropKeyAMI):          "ami-0c55b159cbfafe1f0",
+					string(domain.PropKeyInstanceType): "t3.micro",
+				},
+			},
+		},
+		Edges: []dto.EdgeDTO{
+			{
+				SourceID: "subnet-node-1",
+				TargetID: "vpc-node-1",
+			},
+			{
+				SourceID: "subnet-node-2",
+				TargetID: "vpc-node-1",
+			},
+			{
+				SourceID: "ec2-node-1",
+				TargetID: "subnet-node-1",
+			},
+		},
+	}
+
+	t.Run("Alice updates Diagram Canvas Data for update", func(t *testing.T) {
+		rec := doRequest(t, router, http.MethodPut, fmt.Sprintf("/api/v1/projects/%d/diagrams/%d/data", aliceProjectID, aliceDiagramID), userAToken, updatedData)
+		require.Equal(t, http.StatusOK, rec.Code)
+	})
+
+	// Step 14: Alice validates updated Diagram (transitions to VALIDATED)
+	t.Run("Alice validates updated Diagram", func(t *testing.T) {
+		rec := doRequest(t, router, http.MethodPut, fmt.Sprintf("/api/v1/projects/%d/diagrams/%d/validate", aliceProjectID, aliceDiagramID), userAToken, updatedData)
+		require.Equal(t, http.StatusOK, rec.Code)
+
+		var valResp dto.ValidationResultRequest
+		err := json.Unmarshal(rec.Body.Bytes(), &valResp)
+		require.NoError(t, err)
+		assert.True(t, valResp.Valid)
+	})
+
+	// Step 15: Alice triggers second Deployment (executes UpdateStack in CloudFormation)
+	var secondDeploymentID uint
+	t.Run("Alice triggers second Deployment (UpdateStack)", func(t *testing.T) {
+		deployPayload := dto.CreateDeploymentRequest{
+			TargetID: aliceTargetID,
+		}
+		rec := doRequest(t, router, http.MethodPost, fmt.Sprintf("/api/v1/projects/%d/diagrams/%d/deployments", aliceProjectID, aliceDiagramID), userAToken, deployPayload)
+		require.Equal(t, http.StatusCreated, rec.Code)
+
+		var depResp dto.DeploymentResponse
+		err := json.Unmarshal(rec.Body.Bytes(), &depResp)
+		require.NoError(t, err)
+		assert.Equal(t, string(domain.DeploymentStatusPending), depResp.Status)
+		assert.NotZero(t, depResp.ID)
+		assert.NotEqual(t, deploymentID, depResp.ID)
+		secondDeploymentID = depResp.ID
+	})
+
+	// Step 16: Wait for second deployment to reach RUNNING status
+	require.Eventually(t, func() bool {
+		rec := doRequest(t, router, http.MethodGet, fmt.Sprintf("/api/v1/projects/%d/diagrams/%d/deployments/%d", aliceProjectID, aliceDiagramID, secondDeploymentID), userAToken, nil)
+		if rec.Code != http.StatusOK {
+			return false
+		}
+		var d dto.DeploymentResponse
+		_ = json.Unmarshal(rec.Body.Bytes(), &d)
+		return d.Status == string(domain.DeploymentStatusRunning)
+	}, 2*time.Second, 50*time.Millisecond, "Second deployment goroutine did not reach RUNNING status")
+
+	// Step 17: Alice syncs second Deployment status -> verifies UpdateStack was called
+	t.Run("Alice syncs second Deployment status (UpdateStack verification)", func(t *testing.T) {
+		rec := doRequest(t, router, http.MethodGet, fmt.Sprintf("/api/v1/projects/%d/diagrams/%d/deployments/%d/status", aliceProjectID, aliceDiagramID, secondDeploymentID), userAToken, nil)
+		require.Equal(t, http.StatusOK, rec.Code)
+
+		var depResp dto.DeploymentResponse
+		err := json.Unmarshal(rec.Body.Bytes(), &depResp)
+		require.NoError(t, err)
+		assert.Equal(t, string(domain.DeploymentStatusSuccess), depResp.Status)
+
+		// Verify CloudFormation invocation metrics: exactly 1 CreateStack and 1 UpdateStack
+		assert.Equal(t, 1, mockClient.createCalls)
+		assert.Equal(t, 1, mockClient.updateCalls)
+	})
+
+	// Step 18: Alice gets execution logs of second deployment
+	t.Run("Alice views second Deployment Logs", func(t *testing.T) {
+		rec := doRequest(t, router, http.MethodGet, fmt.Sprintf("/api/v1/projects/%d/diagrams/%d/deployments/%d/logs", aliceProjectID, aliceDiagramID, secondDeploymentID), userAToken, nil)
+		require.Equal(t, http.StatusOK, rec.Code)
+
+		var logs []dto.LogEntryResponse
+		err := json.Unmarshal(rec.Body.Bytes(), &logs)
+		require.NoError(t, err)
+		assert.NotEmpty(t, logs)
+	})
+
+	// Step 19: Security / Domain Integrity - Cannot destroy superseded historical deployment
+	t.Run("Security & State Integrity - Cannot destroy superseded historical Deployment", func(t *testing.T) {
 		rec := doRequest(t, router, http.MethodPost, fmt.Sprintf("/api/v1/projects/%d/diagrams/%d/deployments/%d/destroy", aliceProjectID, aliceDiagramID, deploymentID), userAToken, nil)
+		assert.Equal(t, http.StatusConflict, rec.Code)
+	})
+
+	// Step 20: Alice destroys the active deployed infrastructure
+	t.Run("Alice destroys active Deployment", func(t *testing.T) {
+		rec := doRequest(t, router, http.MethodPost, fmt.Sprintf("/api/v1/projects/%d/diagrams/%d/deployments/%d/destroy", aliceProjectID, aliceDiagramID, secondDeploymentID), userAToken, nil)
 		require.Equal(t, http.StatusOK, rec.Code)
 
 		var depResp dto.DeploymentResponse
 		err := json.Unmarshal(rec.Body.Bytes(), &depResp)
 		require.NoError(t, err)
 		assert.Equal(t, string(domain.DeploymentStatusDestroying), depResp.Status)
+		require.Eventually(t, func() bool {
+			mockClient.mu.Lock()
+			defer mockClient.mu.Unlock()
+			return mockClient.deleteCalls == 1
+		}, 2*time.Second, 50*time.Millisecond, "DeleteStack was not called in background goroutine")
 	})
 }

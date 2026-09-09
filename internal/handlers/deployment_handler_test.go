@@ -486,7 +486,7 @@ func TestDeploymentHandler_Cancel_Success(t *testing.T) {
 func TestDeploymentHandler_Cancel_InvalidState(t *testing.T) {
 	service := &mockDeploymentService{
 		cancelFn: func(ctx context.Context, deploymentID, projectID, diagramID uint, userID string) error {
-			return fmt.Errorf("%w: cannot cancel finished deployment", domain.ErrInvalidData)
+			return fmt.Errorf("%w: cannot cancel finished deployment", domain.ErrInvalidStatusTransition)
 		},
 	}
 	router := setupHandlerRouter(service)

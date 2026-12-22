@@ -1,11 +1,44 @@
 basePath: /api/v1
 definitions:
+  domain.Provider:
+    enum:
+    - aws
+    - gcp
+    - azure
+    - tf
+    type: string
+    x-enum-varnames:
+    - ProviderAWS
+    - ProviderGCP
+    - ProviderAzure
+    - ProviderTf
+  domain.ResourceType:
+    enum:
+    - aws_vpc
+    - aws_subnet
+    - aws_security_group
+    - aws_ec2_instance
+    type: string
+    x-enum-varnames:
+    - ResourceTypeAWSVPC
+    - ResourceTypeAWSSubnet
+    - ResourceTypeAWSSecurityGroup
+    - ResourceTypeAWSEC2Instance
+  dto.CreateDeploymentRequest:
+    properties:
+      target_id:
+        type: integer
+    required:
+    - target_id
+    type: object
   dto.CreateDiagramRequest:
     properties:
       name:
         maxLength: 50
         minLength: 3
         type: string
+      targetId:
+        type: integer
     required:
     - name
     type: object
@@ -22,6 +55,71 @@ definitions:
     required:
     - description
     - name
+    type: object
+  dto.CreateTargetRequest:
+    properties:
+      credentials:
+        additionalProperties: true
+        type: object
+      name:
+        maxLength: 50
+        minLength: 3
+        type: string
+      provider:
+        allOf:
+        - $ref: '#/definitions/domain.Provider'
+        enum:
+        - aws
+        - gcp
+        - azure
+        - tf
+    required:
+    - credentials
+    - name
+    - provider
+    type: object
+  dto.DeploymentLinks:
+    properties:
+      cancel:
+        type: string
+      logs:
+        type: string
+      self:
+        type: string
+      status:
+        type: string
+    type: object
+  dto.DeploymentResponse:
+    properties:
+      _links:
+        $ref: '#/definitions/dto.DeploymentLinks'
+      created_at:
+        type: string
+      diagram_id:
+        type: integer
+      id:
+        type: integer
+      provider_id:
+        type: string
+      status:
+        type: string
+      status_reason:
+        type: string
+      target_id:
+        type: integer
+    type: object
+  dto.DiagramDataRequest:
+    properties:
+      edges:
+        items:
+          $ref: '#/definitions/dto.EdgeDTO'
+        type: array
+      nodes:
+        items:
+          $ref: '#/definitions/dto.NodeDTO'
+        type: array
+    required:
+    - nodes
     type: object
   dto.DiagramResponse:
     properties:
@@ -41,6 +139,8 @@ definitions:
         type: integer
       status:
         type: string
+      targetId:
+        type: integer
     type: object
   dto.EdgeDTO:
     properties:
@@ -52,6 +152,15 @@ definitions:
     - source_id
     - target_id
     type: object
+  dto.LogEntryResponse:
+    properties:
+      level:
+        type: string
+      message:
+        type: string
+      timestamp:
+        type: string
+    type: object
   dto.NodeDTO:
     properties:
       id:
@@ -62,7 +171,7 @@ definitions:
         additionalProperties: true
         type: object
       type:
-        type: string
+        $ref: '#/definitions/domain.ResourceType'
     required:
     - id
     - position
@@ -84,9 +193,6 @@ definitions:
         type: number
       "y":
         type: number
-    required:
-    - x
-    - "y"
     type: object
   dto.ProjectResponse:
     properties:
@@ -97,18 +203,28 @@ definitions:
       name:
         type: string
     type: object
-  dto.SaveDiagramDataRequest:
+  dto.RotateTargetCredentialsRequest:
     properties:
-      edges:
-        items:
-          $ref: '#/definitions/dto.EdgeDTO'
-        type: array
-      nodes:
-        items:
-          $ref: '#/definitions/dto.NodeDTO'
-        type: array
+      credentials:
+        additionalProperties: true
+        type: object
     required:
-    - nodes
+    - credentials
+    type: object
+  dto.TargetResponse:
+    properties:
+      createdAt:
+        type: string
+      id:
+        type: integer
+      name:
+        type: string
+      provider:
+        $ref: '#/definitions/domain.Provider'
+      region:
+        type: string
+      updatedAt:
+        type: string
     type: object
   dto.UpdateDiagramMetadataRequest:
     properties:
@@ -116,6 +232,8 @@ definitions:
         maxLength: 50
         minLength: 3
         type: string
+      targetId:
+        type: integer
     type: object
   dto.UpdateProjectMetadataRequest:
     properties:
@@ -128,6 +246,31 @@ definitions:
         minLength: 3
         type: string
     type: object
+  dto.UpdateTargetRequest:
+    properties:
+      name:
+        maxLength: 50
+        minLength: 3
+        type: string
+    type: object
+  dto.ValidationErrorDTO:
+    properties:
+      message:
+        type: string
+      node_id:
+        type: string
+      type:
+        type: string
+    type: object
+  dto.ValidationResultRequest:
+    properties:
+      errors:
+        items:
+          $ref: '#/definitions/dto.ValidationErrorDTO'
+        type: array
+      valid:
+        type: boolean
+    type: object
 host: localhost:8080
 info:
   contact: {}
@@ -137,7 +280,7 @@ info:
 paths:
   /projects:
     get:
-      description: Get all projects in the system with pagination support
+      description: Get all projects for the authenticated user with pagination support
       parameters:
       - default: 1
         description: Page number
@@ -156,6 +299,12 @@ paths:
           description: OK
           schema:
             $ref: '#/definitions/dto.PaginatedResponse'
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
         "500":
           description: Internal Server Error
           schema:
@@ -210,6 +359,18 @@ paths:
       responses:
         "204":
           description: No Content
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
         "500":
           description: Internal Server Error
           schema:
@@ -230,10 +391,22 @@ paths:
       produces:
       - application/json
       responses:
-        "201":
-          description: Created
+        "200":
+          description: OK
           schema:
             $ref: '#/definitions/dto.ProjectResponse'
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
         "500":
           description: Internal Server Error
           schema:
@@ -262,12 +435,18 @@ paths:
       produces:
       - application/json
       responses:
-        "201":
-          description: Created
+        "200":
+          description: OK
           schema:
             $ref: '#/definitions/dto.ProjectResponse'
         "400":
           description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "404":
+          description: Not Found
           schema:
             additionalProperties:
               type: string
@@ -283,7 +462,7 @@ paths:
       - projects
   /projects/{project_id}/diagrams:
     get:
-      description: Get all diagrams in the system with pagination support
+      description: Get all diagrams in the system for a project with pagination support
       parameters:
       - description: Project ID
         in: path
@@ -307,6 +486,12 @@ paths:
           description: OK
           schema:
             $ref: '#/definitions/dto.PaginatedResponse'
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
         "500":
           description: Internal Server Error
           schema:
@@ -371,6 +556,12 @@ paths:
       responses:
         "204":
           description: No Content
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
         "404":
           description: Not Found
           schema:
@@ -407,6 +598,12 @@ paths:
           description: OK
           schema:
             $ref: '#/definitions/dto.DiagramResponse'
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
         "404":
           description: Not Found
           schema:
@@ -492,7 +689,7 @@ paths:
         name: diagram_data
         required: true
         schema:
-          $ref: '#/definitions/dto.SaveDiagramDataRequest'
+          $ref: '#/definitions/dto.DiagramDataRequest'
       produces:
       - application/json
       responses:
@@ -521,4 +718,615 @@ paths:
       summary: Save diagram data
       tags:
       - diagrams
+  /projects/{project_id}/diagrams/{diagram_id}/deployments:
+    get:
+      description: Get all deployments associated with a diagram ID and project ID
+        with pagination support
+      parameters:
+      - description: Project ID
+        in: path
+        name: project_id
+        required: true
+        type: integer
+      - description: Diagram ID
+        in: path
+        name: diagram_id
+        required: true
+        type: integer
+      - default: 1
+        description: Page number
+        in: query
+        name: page
+        type: integer
+      - default: 10
+        description: Page limit (max 100)
+        in: query
+        name: limit
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/dto.PaginatedResponse'
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: List deployments for a diagram
+      tags:
+      - deployments
+    post:
+      consumes:
+      - application/json
+      description: Trigger deployment of a diagram to a specified target
+      parameters:
+      - description: Project ID
+        in: path
+        name: project_id
+        required: true
+        type: integer
+      - description: Diagram ID
+        in: path
+        name: diagram_id
+        required: true
+        type: integer
+      - description: Deployment payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/dto.CreateDeploymentRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/dto.DeploymentResponse'
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Create and trigger a deployment
+      tags:
+      - deployments
+  /projects/{project_id}/diagrams/{diagram_id}/deployments/{deployment_id}:
+    get:
+      description: Retrieve a deployment using its ID, diagram ID, and project ID
+      parameters:
+      - description: Project ID
+        in: path
+        name: project_id
+        required: true
+        type: integer
+      - description: Diagram ID
+        in: path
+        name: diagram_id
+        required: true
+        type: integer
+      - description: Deployment ID
+        in: path
+        name: deployment_id
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/dto.DeploymentResponse'
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Get deployment by ID
+      tags:
+      - deployments
+  /projects/{project_id}/diagrams/{diagram_id}/deployments/{deployment_id}/cancel:
+    post:
+      description: Request cancellation of a pending or running deployment
+      parameters:
+      - description: Project ID
+        in: path
+        name: project_id
+        required: true
+        type: integer
+      - description: Diagram ID
+        in: path
+        name: diagram_id
+        required: true
+        type: integer
+      - description: Deployment ID
+        in: path
+        name: deployment_id
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Cancel deployment
+      tags:
+      - deployments
+  /projects/{project_id}/diagrams/{diagram_id}/deployments/{deployment_id}/destroy:
+    post:
+      description: Initiate destruction of resources created by a deployment
+      parameters:
+      - description: Project ID
+        in: path
+        name: project_id
+        required: true
+        type: integer
+      - description: Diagram ID
+        in: path
+        name: diagram_id
+        required: true
+        type: integer
+      - description: Deployment ID
+        in: path
+        name: deployment_id
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/dto.DeploymentResponse'
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Destroy deployment infrastructure
+      tags:
+      - deployments
+  /projects/{project_id}/diagrams/{diagram_id}/deployments/{deployment_id}/logs:
+    get:
+      description: Retrieve deployment execution logs from the provider or system
+      parameters:
+      - description: Project ID
+        in: path
+        name: project_id
+        required: true
+        type: integer
+      - description: Diagram ID
+        in: path
+        name: diagram_id
+        required: true
+        type: integer
+      - description: Deployment ID
+        in: path
+        name: deployment_id
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/dto.LogEntryResponse'
+            type: array
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Get deployment logs
+      tags:
+      - deployments
+  /projects/{project_id}/diagrams/{diagram_id}/deployments/{deployment_id}/status:
+    get:
+      description: Query provider status and update deployment status in database
+        if changed
+      parameters:
+      - description: Project ID
+        in: path
+        name: project_id
+        required: true
+        type: integer
+      - description: Diagram ID
+        in: path
+        name: diagram_id
+        required: true
+        type: integer
+      - description: Deployment ID
+        in: path
+        name: deployment_id
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/dto.DeploymentResponse'
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Sync deployment status
+      tags:
+      - deployments
+  /projects/{project_id}/diagrams/{diagram_id}/validate:
+    put:
+      consumes:
+      - application/json
+      description: Validate the data of a diagram
+      parameters:
+      - description: Project ID
+        in: path
+        name: project_id
+        required: true
+        type: integer
+      - description: Diagram ID
+        in: path
+        name: diagram_id
+        required: true
+        type: integer
+      - description: Diagram data
+        in: body
+        name: diagram_data
+        required: true
+        schema:
+          $ref: '#/definitions/dto.DiagramDataRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/dto.ValidationResultRequest'
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Validate diagram data
+      tags:
+      - diagrams
+  /targets:
+    get:
+      parameters:
+      - default: 1
+        description: Page number
+        in: query
+        name: page
+        type: integer
+      - default: 10
+        description: Items per page
+        in: query
+        name: limit
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/dto.PaginatedResponse'
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: List targets
+      tags:
+      - targets
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Target payload
+        in: body
+        name: target
+        required: true
+        schema:
+          $ref: '#/definitions/dto.CreateTargetRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/dto.TargetResponse'
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Create a new deployment target
+      tags:
+      - targets
+  /targets/{id}:
+    delete:
+      parameters:
+      - description: Target ID
+        in: path
+        name: id
+        required: true
+        type: string
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Delete target
+      tags:
+      - targets
+    get:
+      parameters:
+      - description: Target ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/dto.TargetResponse'
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Get target by ID
+      tags:
+      - targets
+    put:
+      consumes:
+      - application/json
+      parameters:
+      - description: Target ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Update payload
+        in: body
+        name: target
+        required: true
+        schema:
+          $ref: '#/definitions/dto.UpdateTargetRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/dto.TargetResponse'
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Update a target
+      tags:
+      - targets
+  /targets/{id}/rotate-credentials:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Target ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: New credentials payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/dto.RotateTargetCredentialsRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/dto.TargetResponse'
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Rotate target credentials
+      tags:
+      - targets
 swagger: "2.0"

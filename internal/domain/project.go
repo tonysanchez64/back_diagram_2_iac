@@ -1,28 +1,46 @@
 package domain
 
 import (
-	"gorm.io/gorm"
+	"fmt"
+	"strings"
+	"time"
 )
 
 type Project struct {
-	gorm.Model
-	Name        string    `gorm:"type:varchar(255);not null"`
-	Description string    `gorm:"type:varchar(2000)"`
-	Diagrams    []Diagram `gorm:"constraint:OnDelete:CASCADE;"`
+	ID          uint
+	UserID      string
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
+	DeletedAt   *time.Time
+	Name        string
+	Description string
+	Diagrams    []Diagram
 }
 
-func NewProject(name, description string) *Project {
+func NewProject(userID string, name, description string) (*Project, error) {
+	if strings.TrimSpace(userID) == "" {
+		return nil, fmt.Errorf("%w: project must belong to a user", ErrInvalidData)
+	}
+	if strings.TrimSpace(name) == "" {
+		return nil, fmt.Errorf("%w: project name cannot be empty", ErrInvalidData)
+	}
 	return &Project{
+		UserID:      userID,
 		Name:        name,
 		Description: description,
-	}
+	}, nil
 }
 
-// BeforeDelete is a GORM hook that propagates soft deletion to associated diagrams.
-func (p *Project) BeforeDelete(tx *gorm.DB) (err error) {
-	if err := tx.Model(&Diagram{}).Where("project_id = ?", p.ID).Delete(&Diagram{}).Error; err != nil {
-		return err
+// UpdateMetadata updates project metadata while enforcing domain invariants.
+func (p *Project) UpdateMetadata(name *string, description *string) error {
+	if name != nil {
+		if *name == "" {
+			return fmt.Errorf("%w: project name cannot be empty", ErrInvalidData)
+		}
+		p.Name = *name
+	}
+	if description != nil {
+		p.Description = *description
 	}
 	return nil
 }
-
